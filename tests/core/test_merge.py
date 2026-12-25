@@ -75,3 +75,18 @@ def test_owner_wins_over_stale_copies_in_any_order(tmp_path):
         px = t.prices(date(2024, 3, 1), date(2024, 3, 31)).set_index("trade_date")["close"]
         assert list(px) == [101.0, 102.0]
         assert t.con.execute("SELECT v FROM mkt_notes").fetchall() == [("fresh",)]
+
+
+def test_paper_ledger_comes_from_the_daily_store(tmp_path):
+    daily, backtest = tmp_path / "daily.duckdb", tmp_path / "backtest.duckdb"
+    for p, v in ((daily, "live"), (backtest, "test")):
+        with Store(p) as s:
+            s.con.execute("CREATE TABLE bt_paper_steps (v VARCHAR)")
+            s.con.execute("INSERT INTO bt_paper_steps VALUES (?)", [v])
+            s.con.execute("CREATE TABLE bt_runs (v VARCHAR)")
+            s.con.execute("INSERT INTO bt_runs VALUES (?)", [v])
+    target = tmp_path / "t.duckdb"
+    merge_stores(target, [daily, backtest])
+    with Store(target, read_only=True) as t:
+        assert t.con.execute("SELECT v FROM bt_paper_steps").fetchall() == [("live",)]
+        assert t.con.execute("SELECT v FROM bt_runs").fetchall() == [("test",)]

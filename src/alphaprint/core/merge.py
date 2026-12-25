@@ -12,7 +12,8 @@ Rules per table:
 - fetch_log: rows not already present (same source, fetch_key, fetched_at, status).
 - signals: whole runs; a run_id already in the target is left alone.
 - workstream tables (prefixes mkt_, fil_, cx_, bt_, sig_): copied whole from their owner's
-  store (`mkt_` from market.duckdb, `fil_` from filings.duckdb, ...), replacing the target's
+  store (`mkt_` from market.duckdb, `fil_` from filings.duckdb, `bt_paper_` from daily.duckdb,
+  other `bt_` from backtest.duckdb, ...), replacing the target's
   table. Copies found in other stores are ignored and reported.
 """
 
@@ -26,8 +27,10 @@ import duckdb
 
 from alphaprint.core.store import Store
 
-PREFIX_OWNERS = {"mkt_": "market", "fil_": "filings", "cx_": "crypto", "bt_": "backtest",
-                 "sig_": "signals"}
+# Owner store per table prefix. A longer prefix wins: the live paper ledger (bt_paper_*) is
+# written by the daily routine, other bt_ tables by the backtest workstream.
+PREFIX_OWNERS = {"mkt_": "market", "fil_": "filings", "cx_": "crypto", "bt_paper_": "daily",
+                 "bt_": "backtest", "sig_": "signals"}
 PREFIXES = tuple(PREFIX_OWNERS)
 CORE_OWNER = "market"
 REPLACE_TABLES = ("securities", "symbol_history", "prices_daily", "corporate_actions")
@@ -121,7 +124,8 @@ def _merge_one(con: duckdb.DuckDBPyConnection, alias: str, name: str, stem: str,
     for t in sorted(tables):
         if not t.startswith(PREFIXES):
             continue
-        owner = next(o for pre, o in PREFIX_OWNERS.items() if t.startswith(pre))
+        owner = next(o for pre, o in sorted(PREFIX_OWNERS.items(), key=lambda kv: -len(kv[0]))
+                     if t.startswith(pre))
         if stem != owner:
             report.conflicts.append(f"{t}: copy in {name} ignored (owner is {owner}.duckdb)")
             continue
