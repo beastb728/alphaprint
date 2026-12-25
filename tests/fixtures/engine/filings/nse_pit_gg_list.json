@@ -1,0 +1,36 @@
+{
+ "data": [
+  {
+   "appId": "5012",
+   "broadcastDateTime": "07-Dec-2026 14:32:54",
+   "companyName": "Divi's Laboratories Limited",
+   "diff": "00:00:00",
+   "exchdisstime": "07-Dec-2026 14:32:55",
+   "ixbrl": "https://nsearchives.nseindia.in/corporate/ixbrl/IT_2132_20261207_143254024_WEB.html",
+   "ixbrlFileSize": "21.78 KB",
+   "prevAppId": null,
+   "regulation": "Regulation 7 (2)",
+   "revisionRemark": null,
+   "symbol": "DIVISLAB",
+   "typeOfSubmission": "Original",
+   "xbrlFileSize": "5.05 KB",
+   "xmlFileName": "https://nsearchives.nseindia.in/corporate/xbrl/IT_2132_WebXMLFile_20261207_143253947.xml"
+  },
+  {
+   "appId": "4992",
+   "broadcastDateTime": "06-Dec-2026 17:24:50",
+   "companyName": "Sasken Technologies Limited",
+   "diff": "00:00:00",
+   "exchdisstime": "06-Dec-2026 17:24:51",
+   "ixbrl": "https://nsearchives.nseindia.in/corporate/ixbrl/IT_2320_20261206_172450487_WEB.html",
+   "ixbrlFileSize": "33.93 KB",
+   "prevAppId": null,
+   "regulation": "Regulation 7 (2)",
+   "revisionRemark": null,
+   "symbol": "SASKEN",
+   "typeOfSubmission": "Original",
+   "xbrlFileSize": "10.52 KB",
+   "xmlFileName": "https://nsearchives.nseindia.in/corporate/xbrl/IT_2320_WebXMLFile_20261206_172450434.xml"
+  }
+ ]
+}
