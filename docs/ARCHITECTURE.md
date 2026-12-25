@@ -48,7 +48,9 @@ delivery), `corporate_actions` (with `adj_factor`), `events`, `fetch_log`, `sign
 
 - **Locking.** DuckDB allows one writer process per file. During development each workstream uses
   its own store file: set `ALPHAPRINT_STORE=data/dev/<workstream>.duckdb` (e.g. `data/dev/market.duckdb`).
-  The coordinator merges them into `data/store.duckdb` later. Read another workstream's data from
+  `uv run alphaprint merge` combines them into `data/store.duckdb`: sources are opened
+  read-only, each table comes from its owner's store (core tables from `market.duckdb`, `fil_`
+  from `filings.duckdb`, ...), and a store a collector is writing is skipped and reported. Read another workstream's data from
   a copy (`uv run alphaprint snapshot data/dev/copy-of-market.duckdb --store data/dev/market.duckdb`,
   which opens the source read-only and never modifies it) or open it with
   `Store(path, read_only=True)`. DuckDB refuses both while the owner's collector is writing.
