@@ -144,3 +144,26 @@ def test_gsm_exit_long_skipped_while_on_another_list(store):
     out = s3(store, start=date(2024, 3, 1), end=date(2024, 3, 31),
              params={"s3": {"gsm_exit_long": True}})
     assert all(o.kind is SignalKind.VETO for o in out)
+
+
+def test_downward_stage_change_neither_starts_nor_ends_a_veto(store):
+    entry = surv(ENTRY_AT, list_name="asm_lt", stage="IV")
+    down = surv(ist(2024, 3, 13, 19, 0), list_name="asm_lt", action="stage_change",
+                effective="2024-03-14", stage="I", prev_stage="IV", stage_direction="down")
+    store.upsert_events([entry, down])
+    out = s3(store)
+    assert out and all(o.event_ids == [entry.event_id] for o in out)  # chain from the entry only
+    assert out[-1].as_of > ist(2024, 3, 14)  # still renewing after the lighter stage
+
+
+def test_upward_stage_change_starts_a_fresh_veto(store):
+    up = surv(ist(2024, 3, 13, 19, 0), list_name="asm_lt", action="stage_change",
+              effective="2024-03-14", stage="IV", prev_stage="I", stage_direction="up")
+    store.upsert_events([up])
+    out = s3(store)
+    assert out and out[0].as_of == ist(2024, 3, 13, 19, 0)
+
+
+def test_source_switch_changes_are_ignored(store):
+    store.upsert_events([surv(ENTRY_AT, source_switch=True)])
+    assert s3(store) == []

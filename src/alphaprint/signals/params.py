@@ -114,6 +114,12 @@ class S3Params:
     runup_sessions: int = 5
     strong_runup: float = 0.15  # a run-up at least this large before entry -> full strength
     base_strength: float = 0.7
+    # A move to a lighter stage (payload stage_direction == "down", e.g. LT-ASM IV -> I) keeps
+    # the stock listed but is not fresh bad news: it neither starts a new veto nor ends one.
+    stage_down_starts: bool = False
+    # Changes flagged source_switch are artefacts of NSE's Jan 2024 switch from circulars to the
+    # daily REG_IND file, not real list moves.
+    skip_source_switch: bool = True
     # GSM exit as a weak long, off by default.
     gsm_exit_long: bool = False
     gsm_exit_strength: float = 0.2

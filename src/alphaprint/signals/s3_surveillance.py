@@ -1,6 +1,7 @@
 """S3 surveillance entries: short-term ASM, long-term ASM and GSM (veto and exit).
 
-An entry (or a stage change) vetoes the stock from the moment it is announced. Because a veto
+An entry (or a move to a stricter stage) vetoes the stock from the moment it is announced.
+Moves to a lighter stage and changes flagged `source_switch` are ignored (see S3Params). Because a veto
 cannot be withdrawn later without looking ahead, it is issued in short slices: the first at the
 announcement, then a renewal every `refresh_days` trading days while no exit is public and in
 effect, up to `max_days` per list. The veto therefore lapses within `refresh_days` of an exit.
@@ -56,6 +57,14 @@ class S3Surveillance:
         df = events.df.assign(_list=[norm(pl.get("list_name")) for pl in events.df["payload"]],
                               _action=[norm(pl.get("action")) for pl in events.df["payload"]])
         df = df[df["_list"].isin(set(p.lists))]
+        keep = pd.Series(True, index=df.index)
+        if p.skip_source_switch:
+            keep &= pd.Series([not pl.get("source_switch") for pl in df["payload"]], index=df.index)
+        if not p.stage_down_starts:
+            keep &= pd.Series(
+                [not (a == "stage_change" and norm(pl.get("stage_direction")) == "down")
+                 for a, pl in zip(df["_action"], df["payload"], strict=True)], index=df.index)
+        df = df[keep]
         if df.empty:
             return []
 
