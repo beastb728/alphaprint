@@ -1,0 +1,49 @@
+"""Command line entry point: `uv run alphaprint --help`.
+
+Each workstream owns `alphaprint/<workstream>/cli.py` exposing a Typer `app`; it is mounted here as a
+sub-command when it exists, so workstreams never need to edit this file.
+"""
+
+from __future__ import annotations
+
+import importlib
+from pathlib import Path
+
+import typer
+
+from alphaprint.core import config
+from alphaprint.core.store import Store
+
+app = typer.Typer(no_args_is_help=True, help="Alphaprint: a smart-money trading algorithm")
+
+for _name in ("engine", "signals", "backtest", "crypto"):
+    try:
+        _mod = importlib.import_module(f"alphaprint.{_name}.cli")
+    except ModuleNotFoundError as exc:
+        if exc.name != f"alphaprint.{_name}.cli":
+            raise
+        continue
+    app.add_typer(_mod.app, name=_name)
+
+
+@app.command()
+def init(store: Path = typer.Option(None, help="Store path (default: data/store.duckdb)")) -> None:
+    """Create the store and its tables."""
+    with Store(store) as s:
+        typer.echo(f"store ready at {s.path}")
+
+
+@app.command()
+def info(store: Path = typer.Option(None)) -> None:
+    """Row counts per table."""
+    with Store(store or config.STORE_PATH, read_only=True) as s:
+        for table, n in s.counts().items():
+            typer.echo(f"{table:20} {n:>12,}")
+
+
+@app.command()
+def snapshot(dest: Path, store: Path = typer.Option(None)) -> None:
+    """Copy a store (read-only: the source file is never modified). Run it between collector
+    runs: DuckDB refuses to open a file another process is writing."""
+    with Store(store or config.STORE_PATH, read_only=True) as s:
+        typer.echo(f"copied to {s.snapshot(dest)}")
