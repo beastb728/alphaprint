@@ -58,6 +58,17 @@ def test_list_rows_use_the_last_session_close(store):
     assert rel.source == mcap.LIST_SRC and rel.market_cap_cr == pytest.approx(1_748_896, rel=1e-5)
 
 
+def test_list_before_first_price_uses_next_prev_close(store):
+    # prices start on 1 Jan 2020; its prev_close is the 31 Dec 2019 close
+    store.upsert_prices(pd.DataFrame([{**_bar(date(2020, 1, 1), "RELIANCE", 1509.0),
+                                       "prev_close": 1514.5}]))
+    lst = mcap.parse_mcap_list(OLD.read_bytes())
+    df = mcap.list_rows(store.con, lst, date(2019, 12, 31))
+    assert list(df.symbol) == ["RELIANCE"]
+    assert df.trade_date.iloc[0] == date(2019, 12, 31)
+    assert df.shares.iloc[0] == round(9597869393720 / 1514.5)
+
+
 def test_carry_forward_follows_splits_bonuses_and_renames():
     snap = pd.DataFrame({"trade_date": [date(2023, 12, 29)] * 2, "symbol": ["OLDA", "B"],
                          "shares": [1000, 300]})
@@ -107,7 +118,7 @@ def test_collect_range_offline_lists_then_monthly_rows(tmp_path, monkeypatch):
     path = tmp_path / "m.duckdb"
     s = Store(path)
     s.upsert_prices(pd.DataFrame([
-        _bar(date(2019, 12, 31), "RELIANCE", 1514.50), _bar(date(2020, 1, 1), "RELIANCE", 1509.0),
+        {**_bar(date(2020, 1, 1), "RELIANCE", 1509.0), "prev_close": 1514.5},
         _bar(date(2020, 2, 3), "RELIANCE", 1300.0),
         _bar(date(2023, 12, 29), "RELIANCE", 2584.95), _bar(date(2024, 1, 1), "RELIANCE", 2600.0)]))
     s.close()

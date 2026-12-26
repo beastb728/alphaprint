@@ -190,12 +190,33 @@ def _session(con, d: date) -> date | None:
     return rows[0][0] if rows else None
 
 
+def _next_prev_closes(con, d: date) -> pd.DataFrame:
+    """Closes on d read from the next session's prev_close: the Dec 2019 list predates the
+    first loaded price (1 Jan 2020)."""
+    rows = con.execute(f"""
+        SELECT symbol, series, isin, prev_close FROM (
+            SELECT symbol, series, isin, prev_close, row_number() OVER (
+                PARTITION BY symbol ORDER BY {SERIES_RANK}) AS rn
+            FROM prices_daily
+            WHERE series <> 'IDX' AND prev_close > 0 AND trade_date = (
+                SELECT min(trade_date) FROM prices_daily WHERE series <> 'IDX'
+                AND trade_date > ? AND trade_date <= ?::DATE + 7))
+        WHERE rn = 1""", [d, d]).fetchall()
+    return pd.DataFrame(rows, columns=["symbol", "series", "isin", "close"])
+
+
 def list_rows(con, lst: pd.DataFrame, list_date: date) -> pd.DataFrame:
     """List market caps -> mkt_market_cap rows on the list's session: shares = cap / close."""
-    session = _session(con, list_date)
-    if session is None or lst.empty:
+    if lst.empty:
         return pd.DataFrame()
-    df = lst.merge(_closes(con, session), on="symbol", how="inner")
+    session = _session(con, list_date)
+    if session is not None:
+        closes = _closes(con, session)
+    else:
+        session, closes = list_date, _next_prev_closes(con, list_date)
+    if closes.empty:
+        return pd.DataFrame()
+    df = lst.merge(closes, on="symbol", how="inner")
     df["shares"] = (df["market_cap"] / df["close"]).round().astype("Int64")
     df["trade_date"] = session
     df["market_cap_cr"] = df["market_cap"] / 1e7
