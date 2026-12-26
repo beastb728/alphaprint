@@ -59,6 +59,10 @@ delivery), `corporate_actions` (with `adj_factor`), `events`, `fetch_log`, `sign
   `signals.asset_class`).
 - **duckdb 2.0.x.** Read single values with `fetchall()` (or `Store._scalar`), never
   `fetchone()`: a half-read result blocks the connection's next write.
+- **Memory.** `Store` caps DuckDB at `ALPHAPRINT_DUCKDB_MEMORY` (default 2GB; DuckDB's own
+  default is 80% of RAM, which starved a parallel backfill into being killed). Filters on lists
+  use `col IN (SELECT unnest(?))`, which stays in the scan, not `list_contains`. Signals load
+  events without the payload's bulky `raw` copy (`Store.events(drop_payload_keys=("raw",))`).
 - **Trading calendar.** `Store.trading_days` returns dates with bars inside the loaded range.
   Where no bars exist (outside the range, or a backfill hole of more than 5 weekdays) weekdays
   stand in, minus NSE holidays from the market-data table `mkt_holidays` when it exists.

@@ -191,6 +191,7 @@ class Store:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.con = duckdb.connect(str(self.path), read_only=read_only)
         self.con.execute("SET TimeZone = 'Asia/Kolkata'")
+        self.con.execute(f"SET memory_limit = '{config.DUCKDB_MEMORY}'")
         if not read_only:
             self.init_schema()
 
@@ -290,9 +291,11 @@ class Store:
         isins: Sequence[str] | None = None,
         symbols: Sequence[str] | None = None,
         sources: Sequence[str] | None = None,
+        drop_payload_keys: Sequence[str] = (),
     ) -> pd.DataFrame:
         """Events public at or before `as_of` (and after `since`, if given), oldest first.
-        The payload column holds dicts."""
+        The payload column holds dicts, without `drop_payload_keys` (for example the bulky
+        `raw` copy of the source record, which signals never read)."""
         require_aware(as_of, "as_of")
         where = ["first_public_at <= ?"]
         params: list[Any] = [as_of]
@@ -302,14 +305,23 @@ class Store:
         for col, values in (("event_type", types), ("isin", isins), ("symbol", symbols),
                             ("source", sources)):
             if values:
-                where.append(f"list_contains(?::VARCHAR[], {col})")
+                where.append(f"{col} IN (SELECT unnest(?::VARCHAR[]))")
                 params.append([str(v) for v in values])
         df = self.con.execute(
             f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY first_public_at, event_id",
             params,
         ).df()
         if not df.empty:
-            df["payload"] = df["payload"].map(lambda p: json.loads(p) if isinstance(p, str) else p)
+            drop = tuple(drop_payload_keys)
+
+            def parse(p: Any) -> Any:
+                d = json.loads(p) if isinstance(p, str) else p
+                if drop and isinstance(d, dict):
+                    for k in drop:
+                        d.pop(k, None)
+                return d
+
+            df["payload"] = df["payload"].map(parse)
         return df
 
     def identifier_pairs(self, as_of: datetime) -> list[tuple[str, str]]:
@@ -388,7 +400,7 @@ class Store:
         params: list[Any] = [exchange, start, end]
         for col, values in (("p.isin", isins), ("p.symbol", symbols), ("p.series", series)):
             if values:
-                where.append(f"list_contains(?::VARCHAR[], {col})")
+                where.append(f"{col} IN (SELECT unnest(?::VARCHAR[]))")
                 params.append(list(values))
         cond = " AND ".join(where)
         if not adjusted:
@@ -528,10 +540,10 @@ class Store:
             where.append("run_id = ?")
             params.append(run_id)
         if codes:
-            where.append("list_contains(?::VARCHAR[], signal_code)")
+            where.append("signal_code IN (SELECT unnest(?::VARCHAR[]))")
             params.append(list(codes))
         if asset_classes:
-            where.append("list_contains(?::VARCHAR[], asset_class)")
+            where.append("asset_class IN (SELECT unnest(?::VARCHAR[]))")
             params.append(list(asset_classes))
         df = self.con.execute(
             f"SELECT * FROM signals WHERE {' AND '.join(where)} ORDER BY as_of", params

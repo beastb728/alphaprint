@@ -260,7 +260,8 @@ class RunContext:
     def events(self, types: Sequence[str], lookback_cal_days: int) -> PitEvents:
         """Events of `types` public by the run end and after `start - lookback_cal_days`."""
         since = self.start - timedelta(days=lookback_cal_days)
-        df = self.store.events(as_of=self.end, types=list(types), since=since)
+        df = self.store.events(as_of=self.end, types=list(types), since=since,
+                               drop_payload_keys=("raw",))
         return PitEvents(df, self.resolver)
 
     # -- calendar -------------------------------------------------------------------------------
