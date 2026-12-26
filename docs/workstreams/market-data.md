@@ -15,7 +15,7 @@ Code: `src/alphaprint/engine/market/` · tests: `tests/engine/market/` · fixtur
 | Surveillance lists: ST-ASM, LT-ASM (2020+), ESM (mid-2023+) from circular lists to Jan 2024 then the daily REG_IND file; GSM from circular stage moves (2020-23) and REG_IND (2024+); live API snapshots | `surveillance.py` | `mkt_surveillance_snapshot(_log)`, `mkt_surveillance_changes`, `surveillance_change` events |
 | IPO calendar and anchor books (mainboard + SME, 2022+), investors categorised fpi / mf / insurance / other | `ipo.py` | `mkt_ipo`, `ipo_anchor` events |
 | Index bars `NIFTY 50`, `NIFTY 500`, `NIFTY MIDCAP 150`, `NIFTY SMLCAP 250` (NSE's own names) | `indices.py` | `prices_daily` rows, `series='IDX'`, no ISIN |
-| Shares outstanding and market cap, first session of each month from Feb 2024 (+ daily) | `mcap.py` | `mkt_market_cap` |
+| Shares outstanding and market cap, first session of each month from Jan 2020 (+ daily); `source` says how each row was made | `mcap.py` | `mkt_market_cap` |
 | NSE trading holidays (current year) | `calendar.py` | `mkt_holidays` |
 | Coverage report | `report.py` | `alphaprint engine market status` |
 
@@ -66,7 +66,8 @@ request per 3 s per NSE host.
 | Anchor allocation report | `https://nsearchives.nseindia.com/content/ipo/ANCHOR_{SYM}.zip` | PDF letter to the exchanges; text or scanned |
 | GSM stage moves / relaxations (history) | `SURV{n}.pdf` ("List of Securities moving to Stage N of GSM"), `SURV{n}.zip` ("GSM - Periodic relaxation") | 2020 to Jan 2024 only; later GSM comes from REG_IND |
 | Index history | `https://www.nseindia.com/api/historicalOR/indicesHistory?indexType={NAME}&from=DD-MM-YYYY&to=DD-MM-YYYY` | monthly (JSON caps at 70 rows); turnover in crore |
-| Market cap | `https://nsearchives.nseindia.com/archives/equities/bhavcopy/pr/PR{DDMMYY}.zip`, member `MCAP{DDMMYYYY}.csv` | "Issue Size" = shares issued |
+| Market cap | `https://nsearchives.nseindia.com/archives/equities/bhavcopy/pr/PR{DDMMYY}.zip`, member `MCAP{DDMMYYYY}.csv` | "Issue Size" = shares issued; from Feb 2024 |
+| Market cap, 2019-12 to 2024-03 | `https://nsearchives.nseindia.com/web/sites/default/files/inline-files/MCAP*.xlsx` (10 files, names in `mcap.LIST_FILES`), listed on NSE's "market capitalisation all companies" page | mainboard only; market cap per symbol each 31 Dec and 31 Mar (rupees to Dec 2019, lakhs after) |
 | Holidays | `https://www.nseindia.com/api/holiday-master?type=trading` | current calendar year only |
 
 Universe: every equity-like series is kept, delisted stocks included (the bhavcopy of each
@@ -265,8 +266,14 @@ Anchor parse quality (parsed shares vs the anchor portion stated on the IPO page
 - **Holidays** come from the current-year list only; next-year holidays are unknown until NSE
   publishes them.
 - **Market cap before February 2024**: the press zip carries `MCAP{date}.csv` only from
-  1 Feb 2024 (absent in every earlier monthly sample), so `mkt_market_cap` starts there.
-  Earlier share counts would have to come from shareholding-pattern filings.
+  1 Feb 2024. Before that, `mkt_market_cap` is built from NSE's market-cap ranking lists
+  (31 Dec / 31 Mar each year, Dec 2019 to Mar 2024): shares = list market cap / close on the
+  list's session (`source = 'nse_mcap_list'`), then carried to each monthly sample with NSE
+  symbol changes and split/bonus factors from `corporate_actions`
+  (`source = 'nse_mcap_list_carried'`). Not covered: SME stocks (the lists are mainboard only),
+  stocks listed after a list until the next one (up to 9 months, Apr to Dec), and share
+  changes from rights, QIPs, preferential issues or ESOPs between lists. Press-zip rows are
+  `source = 'nse_pr_zip'`.
 - **BSE** prices and deals are not collected.
 
 ## Requests to coordinator
