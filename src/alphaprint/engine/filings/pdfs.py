@@ -25,24 +25,25 @@ import json
 import re
 from typing import Any
 
-from alphaprint.core.http import FetchError
+from alphaprint.core.http import Fetcher, FetchError
 from alphaprint.core.raw import save_raw
 from alphaprint.core.timeutil import now_ist
 from alphaprint.engine.filings import classify
 from alphaprint.engine.filings.common import (
     BSE_REFERER,
-    FilingsFetcher,
     LockedStore,
     clean,
     find_raw,
     log,
     num,
+    request,
 )
 
 SRC_PDF = "bse_pdf"
 SRC_PDF_TEXT = "bse_pdf_text"
 MAX_PAGES = 15
-MAX_BYTES = 8_000_000
+MAX_BYTES = 8_000_000  # skip non-preferential attachments BSE lists as larger than this
+MAX_PARSE_BYTES = 30_000_000  # never parse a download larger than this (any purpose)
 PURPOSES = ("pref", "auditor", "rating", "candidate")
 
 DDL = """
@@ -77,6 +78,9 @@ def pdf_text_tables(pdf_bytes: bytes, max_pages: int = MAX_PAGES) -> tuple[str, 
             except Exception as exc:  # noqa: BLE001 - pdfminer raises many types on bad pages
                 log.debug("table extraction failed on a page: %s", exc)
             texts.append(page.extract_text() or "")
+            # pdfplumber caches every page's objects until the document closes: a 27 MB filing
+            # peaked at ~2.2 GB without this, ~0.3 GB with it.
+            page.close()
     return "\n".join(texts), tables
 
 
@@ -369,25 +373,33 @@ def pending(store: LockedStore, purpose: str, limit: int | None = None) -> list[
         order = (f"CASE WHEN {sub} LIKE 'allotment%' OR {sub} IN ('preferential issue', "
                  f"'issue of securities', 'raising of funds') THEN 0 WHEN {sub} = 'egm' THEN 1 "
                  f"WHEN {sub} = 'postal ballot' THEN 3 ELSE 2 END, " + order)
-    sql = ("SELECT a.natural_key, a.payload FROM events a WHERE a.source = 'bse_ann' "
+    # Pick and sort the keys first, then load payloads for those only: sorting ~2M announcements
+    # with their payloads attached needs more than the CLI's 1 GB DuckDB limit.
+    sql = ("SELECT a.natural_key FROM events a WHERE a.source = 'bse_ann' "
            "AND a.event_type = 'announcement' "
            "AND json_extract_string(a.payload, '$.attachment_url') IS NOT NULL "
            "AND NOT EXISTS (SELECT 1 FROM fil_pdf p WHERE p.news_id = a.natural_key "
            "AND p.purpose = ?) " + _where(purpose) + " ORDER BY " + order)
     if limit:
         sql += f" LIMIT {int(limit)}"
-    return [{"news_id": r[0], "payload": json.loads(r[1])}
-            for r in store.execute(sql, [purpose])]
+    keys = [r[0] for r in store.execute(sql, [purpose])]
+    payloads: dict[str, str] = {}
+    for i in range(0, len(keys), 1000):
+        payloads.update(store.execute(
+            "SELECT natural_key, payload FROM events WHERE source = 'bse_ann' AND "
+            "event_type = 'announcement' AND natural_key IN (SELECT unnest(?::VARCHAR[]))",
+            [keys[i:i + 1000]]))
+    return [{"news_id": k, "payload": json.loads(payloads[k])} for k in keys if k in payloads]
 
 
-def _download(store: LockedStore, fetcher: FilingsFetcher, news_id: str, url: str
+def _download(store: LockedStore, fetcher: Fetcher, news_id: str, url: str
               ) -> tuple[bytes, bool]:
     """(bytes, already kept on disk?)"""
     existing = find_raw(SRC_PDF, f"{news_id}.pdf")
     if existing is not None:
         return existing.read_bytes(), True
     try:
-        res = fetcher.get(url, referer=BSE_REFERER)
+        res = request(fetcher, url, referer=BSE_REFERER)
     except FetchError as exc:
         store.log_fetch(SRC_PDF, news_id, "error", error=str(exc)[:500])
         raise
@@ -408,7 +420,7 @@ def _keep(store: LockedStore, news_id: str, purpose: str, content: bytes, text: 
     return str(path)
 
 
-def process(store: LockedStore, fetcher: FilingsFetcher, purpose: str,
+def process(store: LockedStore, fetcher: Fetcher, purpose: str,
             limit: int | None = None) -> list[str]:
     """Fetch and parse attachments for one purpose; returns the news ids handled."""
     ensure_tables(store)
@@ -422,11 +434,23 @@ def process(store: LockedStore, fetcher: FilingsFetcher, purpose: str,
         else:
             try:
                 content, kept = _download(store, fetcher, news_id, ann["attachment_url"])
-                text, tables = pdf_text_tables(content)
-                result, ok = parse_extracted(purpose, text, tables, ann)
-                status, err = ("ok" if ok else "none"), None
-                path = None if kept else _keep(store, news_id, purpose, content, text, ok)
+                if len(content) > MAX_PARSE_BYTES:
+                    # BSE often lists no size, so check the download. A preferential PDF is kept.
+                    result, status = {"bytes": len(content)}, "skipped"
+                    err = "attachment too large to parse"
+                    if purpose == "pref" and not kept:
+                        path = _keep(store, news_id, purpose, content, "", False)
+                else:
+                    text, tables = pdf_text_tables(content)
+                    result, ok = parse_extracted(purpose, text, tables, ann)
+                    status, err = ("ok" if ok else "none"), None
+                    path = None if kept else _keep(store, news_id, purpose, content, text, ok)
             except FetchError as exc:
+                if exc.status is None:
+                    # Network down: leave it queued for the next pass rather than mark it failed.
+                    log.warning("pdf %s %s: network failure, left queued: %s", purpose, news_id,
+                                exc)
+                    continue
                 result, status, err = {}, "error", str(exc)
             except Exception as exc:  # noqa: BLE001 - broken PDFs raise arbitrary pdfminer errors
                 log.warning("pdf parse failed %s %s: %s", purpose, news_id, exc)
@@ -471,7 +495,7 @@ def rebuild_events(store: LockedStore, resolver: Any, news_ids: list[str] | None
     return n
 
 
-def run_all(store: LockedStore, fetcher: FilingsFetcher, resolver: Any,
+def run_all(store: LockedStore, fetcher: Fetcher, resolver: Any,
             limit: int | None = None) -> int:
     handled: list[str] = []
     for purpose in PURPOSES:

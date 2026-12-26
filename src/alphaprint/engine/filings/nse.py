@@ -22,13 +22,12 @@ from typing import Any
 
 from lxml import etree
 
-from alphaprint.core.http import FetchError
+from alphaprint.core.http import Fetcher, FetchError
 from alphaprint.core.models import Event, EventType
 from alphaprint.core.timeutil import now_ist
 from alphaprint.engine.filings.common import (
     JSON_ACCEPT,
     PARSE_ERRORS,
-    FilingsFetcher,
     LockedStore,
     clean,
     date_windows,
@@ -447,7 +446,7 @@ def _windows(source: str, start: date, end: date) -> Iterable[tuple[date, date]]
     return date_windows(start, end, days) if days else month_windows(start, end)
 
 
-def collect_simple(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver,
+def collect_simple(store: LockedStore, fetcher: Fetcher, resolver: Resolver,
                    source: str, start: date, end: date, force: bool = False,
                    indexes: Iterable[str] = INDEXES) -> int:
     """Backfill one of the plain list endpoints window by window (resumable)."""
@@ -482,7 +481,7 @@ def collect_simple(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolv
     return total
 
 
-def collect_pit_gg(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver,
+def collect_pit_gg(store: LockedStore, fetcher: Fetcher, resolver: Resolver,
                    start: date, end: date, force: bool = False,
                    indexes: Iterable[str] = INDEXES) -> int:
     """New PIT system: list filings per window, then fetch each filing's XBRL once."""
@@ -570,7 +569,7 @@ def reparse(store: LockedStore, resolver: Resolver, sources: Iterable[str]) -> d
     return out
 
 
-def daily(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver, days: int = 7) -> int:
+def daily(store: LockedStore, fetcher: Fetcher, resolver: Resolver, days: int = 7) -> int:
     from datetime import timedelta
 
     end = now_ist().date()

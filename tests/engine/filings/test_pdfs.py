@@ -6,7 +6,7 @@ import pytest
 from alphaprint.core.models import EventType
 from alphaprint.core.timeutil import ist
 from alphaprint.engine.filings import bse, pdfs
-from tests.engine.filings.conftest import FakeFetcher, fx
+from tests.engine.filings.conftest import FakeFetcher, FlakyFetcher, fx
 
 
 def _tables(company: str) -> list:
@@ -132,3 +132,30 @@ def test_useless_attachment_keeps_text_only(lstore, resolver, tmp_raw):
     assert texts
     import gzip
     assert "Annual General Meeting" in gzip.decompress(texts[0].read_bytes()).decode()
+
+
+def test_network_failure_leaves_attachments_queued(lstore, resolver, tmp_raw):
+    rows = json.loads(fx("bse_ann_page.json"))["Table"]
+    lstore.upsert_events(bse.parse_rows(rows, ist(2026, 12, 25, 10), resolver))
+    before = {p["news_id"] for p in pdfs.pending(lstore, "candidate")}
+    assert before
+    fake = FlakyFetcher({}, fail_on="https://", fails=10_000)
+    assert pdfs.process(lstore, fake, "candidate", limit=None) == []
+    assert {p["news_id"] for p in pdfs.pending(lstore, "candidate")} == before
+    assert lstore.execute("SELECT count(*) FROM fil_pdf")[0][0] == 0
+
+
+def test_oversized_download_is_skipped_unparsed(lstore, resolver, tmp_raw, monkeypatch):
+    rows = json.loads(fx("bse_ann_page.json"))["Table"]
+    lstore.upsert_events(bse.parse_rows(rows, ist(2026, 12, 25, 10), resolver))
+    item = next(p for p in pdfs.pending(lstore, "candidate")
+                if "Ambuja" in (p["payload"]["company"] or ""))
+    monkeypatch.setattr(pdfs, "MAX_PARSE_BYTES", 10)
+    monkeypatch.setattr(pdfs, "pdf_text_tables", lambda *a, **k: pytest.fail("parsed"))
+    fake = FakeFetcher({item["payload"]["attachment_url"]: b"%PDF-1.4 more than ten bytes"})
+    assert item["news_id"] in pdfs.process(lstore, fake, "candidate", limit=None)
+    status, err = lstore.execute("SELECT status, error FROM fil_pdf WHERE news_id = ?",
+                                 [item["news_id"]])[0]
+    assert status == "skipped" and "too large" in err
+    assert not list(tmp_raw.glob(f"bse_pdf/*/*/*/{item['news_id']}.pdf"))
+

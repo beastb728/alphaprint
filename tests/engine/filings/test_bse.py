@@ -5,7 +5,7 @@ from alphaprint.core.models import REQUIRED_PAYLOAD_KEYS, EventType
 from alphaprint.core.timeutil import ist
 from alphaprint.engine.filings import bse
 from alphaprint.engine.filings.common import done_keys, parse_iso_ist
-from tests.engine.filings.conftest import FakeFetcher, fx
+from tests.engine.filings.conftest import FakeFetcher, FlakyFetcher, fx
 
 FETCHED = ist(2026, 12, 25, 10, 0)
 
@@ -130,3 +130,14 @@ def test_collect_pages_through_a_day(lstore, resolver, tmp_raw):
     lstore.execute("DELETE FROM events")
     bse.reparse(lstore, resolver)
     assert lstore.execute("SELECT count(*) FROM events")[0][0] == before
+
+
+def test_collect_retries_a_failed_day_at_the_end(lstore, resolver, tmp_raw):
+    rows = _rows()[:10]
+    page = json.dumps({"Table": rows, "Table1": [{"ROWCNT": len(rows)}]}).encode()
+    # Both tries of 27 March time out on the first pass; the retry pass at the end gets it.
+    fake = FlakyFetcher({"pageno=1&": page}, fail_on="strPrevDate=20240327", fails=2)
+    bse.collect(lstore, fake, resolver, date(2024, 3, 26), date(2024, 3, 28), newest_first=True)
+    assert done_keys(lstore, bse.SRC_ANN) == {"2024-03-26", "2024-03-27", "2024-03-28"}
+    order = [c.split("strPrevDate=")[1][:8] for c in fake.calls]
+    assert order == ["20240328", "20240327", "20240327", "20240326", "20240327"]

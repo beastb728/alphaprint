@@ -17,11 +17,10 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from alphaprint.core.http import FetchError
+from alphaprint.core.http import Fetcher, FetchError
 from alphaprint.engine.filings.common import (
     BSE_HEADERS,
     BSE_REFERER,
-    FilingsFetcher,
     LockedStore,
     clean,
     fetch_raw,
@@ -117,7 +116,7 @@ def _float(v: object) -> float | None:
 
 # -- collection ------------------------------------------------------------------------------
 
-def refresh(store: LockedStore, fetcher: FilingsFetcher, use_cache: bool = False) -> dict:
+def refresh(store: LockedStore, fetcher: Fetcher, use_cache: bool = False) -> dict:
     """Download the BSE master (all statuses) and the NSE equity lists into fil_ tables."""
     ensure_tables(store)
     counts = {}

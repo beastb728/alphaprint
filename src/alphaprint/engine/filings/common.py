@@ -7,6 +7,7 @@ Every download goes through `fetch_raw`, which keeps the bytes with `save_raw`, 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -19,6 +20,8 @@ from datetime import time as dtime
 from pathlib import Path
 from typing import Any
 
+from curl_cffi import requests as cffi_requests
+
 from alphaprint.core import config
 from alphaprint.core.http import Fetcher, FetchError, FetchResult
 from alphaprint.core.raw import save_raw
@@ -27,58 +30,12 @@ from alphaprint.core.timeutil import at_ist, now_ist
 
 log = logging.getLogger("alphaprint.filings")
 
-# Hosts not in core's DEFAULT_INTERVALS (NSE now serves from nseindia.in as well).
-EXTRA_INTERVALS = {
-    "www.nseindia.in": 3.0,
-    "nseindia.in": 3.0,
-    "nsearchives.nseindia.in": 3.0,
-    "www.bseindia.com": 2.0,
-    "www.crisilratings.com": 2.0,
-    "www.sebi.gov.in": 2.0,
-}
-
 BSE_HEADERS = {
     "Accept": "application/json, text/plain, */*",
     "Origin": "https://www.bseindia.com",
 }
 BSE_REFERER = "https://www.bseindia.com/"
 JSON_ACCEPT = {"Accept": "application/json, text/plain, */*"}
-
-
-class FilingsFetcher(Fetcher):
-    """Core Fetcher plus a paced POST (SEBI's listing pages paginate by POST).
-
-    Requested from the coordinator as `Fetcher.post`; until it lands this subclass reuses the
-    core session and pacing.
-    """
-
-    def __init__(self, **kwargs: Any):
-        intervals = {**EXTRA_INTERVALS, **kwargs.pop("intervals", {})}
-        super().__init__(intervals=intervals, **kwargs)
-
-    def post(self, url: str, data: dict[str, str] | str, *, headers: dict | None = None,
-             referer: str | None = None) -> FetchResult:
-        hdrs = dict(headers or {})
-        if referer:
-            hdrs["Referer"] = referer
-        last_status: int | None = None
-        for attempt in range(self.retries):
-            self._pace(url)
-            try:
-                resp = self._session.post(url, data=data, headers=hdrs, timeout=self.timeout)
-            except Exception as exc:  # network errors
-                if attempt == self.retries - 1:
-                    raise FetchError(url, None, str(exc)) from exc
-                time.sleep(2 ** attempt * 2)
-                continue
-            last_status = resp.status_code
-            if resp.status_code == 200:
-                return FetchResult(url=str(resp.url), status=200, content=resp.content,
-                                   headers={k.lower(): v for k, v in resp.headers.items()})
-            if resp.status_code == 404:
-                raise FetchError(url, 404)
-            time.sleep(2 ** attempt * 3)
-        raise FetchError(url, last_status, "after retries")
 
 
 # -- store access shared across threads ------------------------------------------------------
@@ -172,16 +129,54 @@ class Raw:
     url: str
 
 
-def fetch_raw(store: LockedStore, fetcher: FilingsFetcher, source: str, key: str, url: str,
+# Seconds to wait before the one retry on a fresh session after a network failure.
+NET_RETRY_WAIT = 30.0
+
+
+def renew_session(fetcher: Fetcher) -> None:
+    """Give the fetcher a fresh HTTP session (new connections, new DNS lookups).
+
+    After a laptop sleep the old session's pooled connections are dead and every request on them
+    times out, while a new session answers at once. This replaces core's private `_session`;
+    fakes without one are left alone.
+    """
+    old = getattr(fetcher, "_session", None)
+    if old is None:
+        return
+    fetcher._session = cffi_requests.Session(impersonate="chrome")
+    fetcher._nse_warm = False  # re-warm NSE cookies on the new session
+    with contextlib.suppress(Exception):
+        old.close()
+
+
+def request(fetcher: Fetcher, url: str, *, params: dict | None = None,
+            headers: dict | None = None, referer: str | None = None,
+            post_data: dict | None = None) -> FetchResult:
+    """One request through the core Fetcher (its pacing and retries). A network failure (no HTTP
+    status, e.g. every try timed out) gets one more try on a fresh session after a pause."""
+    for attempt in (1, 2):
+        try:
+            if post_data is not None:
+                return fetcher.post(url, post_data, headers=headers, referer=referer)
+            return fetcher.get(url, params=params, headers=headers, referer=referer)
+        except FetchError as exc:
+            if exc.status is not None or attempt == 2:
+                raise
+            log.warning("network failure on %s; new HTTP session, retrying in %.0f s",
+                        url, NET_RETRY_WAIT)
+            renew_session(fetcher)
+            time.sleep(NET_RETRY_WAIT)
+    raise AssertionError("unreachable")
+
+
+def fetch_raw(store: LockedStore, fetcher: Fetcher, source: str, key: str, url: str,
               ext: str, *, params: dict | None = None, headers: dict | None = None,
               referer: str | None = None, post_data: dict | None = None,
               raw_root: Path | None = None) -> Raw:
     """Download once, keep the bytes, log the fetch. Raises FetchError after logging it."""
     try:
-        if post_data is not None:
-            res = fetcher.post(url, post_data, headers=headers, referer=referer)
-        else:
-            res = fetcher.get(url, params=params, headers=headers, referer=referer)
+        res = request(fetcher, url, params=params, headers=headers, referer=referer,
+                      post_data=post_data)
     except FetchError as exc:
         store.log_fetch(source, key, "error", error=str(exc)[:500])
         log.warning("fetch failed %s %s: %s", source, key, exc)

@@ -24,11 +24,10 @@ from datetime import date, datetime, timedelta
 import feedparser
 from bs4 import BeautifulSoup
 
-from alphaprint.core.http import FetchError
+from alphaprint.core.http import Fetcher, FetchError
 from alphaprint.core.models import Event, EventType
 from alphaprint.core.timeutil import now_ist
 from alphaprint.engine.filings.common import (
-    FilingsFetcher,
     LockedStore,
     clean,
     done_keys,
@@ -238,7 +237,7 @@ def parse_listing(content: bytes) -> tuple[list[tuple[date, str, str]], int | No
     return rows, total
 
 
-def collect_listing(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver,
+def collect_listing(store: LockedStore, fetcher: Fetcher, resolver: Resolver,
                     start: date, end: date, smids: Iterable[int] = tuple(SUBSECTIONS),
                     max_pages: int | None = None, force: bool = False) -> int:
     """Page through each sub-section newest first.
@@ -299,7 +298,7 @@ def _count_new(store: LockedStore, events: list[Event]) -> int:
     return len(ids) - known
 
 
-def collect_rss(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver) -> int:
+def collect_rss(store: LockedStore, fetcher: Fetcher, resolver: Resolver) -> int:
     key = f"rss_{now_ist():%Y%m%d_%H%M}"
     raw = fetch_raw(store, fetcher, SRC_SEBI_RSS, key, RSS_URL, "xml")
     n = store.upsert_events(parse_rss(raw.content, raw.fetched_at, resolver))
@@ -322,7 +321,7 @@ def reparse(store: LockedStore, resolver: Resolver) -> int:
     return n
 
 
-def daily(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver) -> int:
+def daily(store: LockedStore, fetcher: Fetcher, resolver: Resolver) -> int:
     n = collect_rss(store, fetcher, resolver)
     today = now_ist().date()
     n += collect_listing(store, fetcher, resolver, today - timedelta(days=365), today)

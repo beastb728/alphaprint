@@ -3,6 +3,7 @@ from datetime import date, datetime
 import pytest
 
 from alphaprint.core.config import IST
+from alphaprint.core.http import FetchError
 from alphaprint.core.timeutil import ist
 from alphaprint.engine.filings.common import (
     date_windows,
@@ -12,6 +13,7 @@ from alphaprint.engine.filings.common import (
     parse_nse_date,
     parse_nse_dt,
     pit_from_date,
+    request,
     window_status,
 )
 
@@ -73,3 +75,48 @@ def test_windows_cover_range_without_gaps():
 def test_recent_windows_stay_partial():
     assert window_status(date(2020, 1, 31)) == "done"
     assert window_status(date.today()) == "partial"
+
+
+class _Closable:
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
+class _SessionFetcher:
+    """Stands in for core's Fetcher: a `_session`, and network errors for the first `fails` calls."""
+
+    def __init__(self, fails: int, status: int | None = None):
+        self.fails, self.status, self.calls = fails, status, 0
+        self._session = _Closable()
+        self._nse_warm = True
+
+    def get(self, url, *, params=None, headers=None, referer=None):
+        from alphaprint.core.http import FetchResult
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise FetchError(url, self.status, "timed out")
+        return FetchResult(url=url, status=200, content=b"ok", headers={})
+
+
+def test_request_renews_the_session_after_a_network_failure():
+    f = _SessionFetcher(fails=1)
+    old = f._session
+    assert request(f, "https://api.bseindia.com/x").content == b"ok"
+    assert f.calls == 2
+    assert f._session is not old and old.closed and f._nse_warm is False
+
+
+def test_request_gives_up_after_the_second_network_failure():
+    f = _SessionFetcher(fails=5)
+    with pytest.raises(FetchError):
+        request(f, "https://api.bseindia.com/x")
+    assert f.calls == 2
+
+
+def test_request_does_not_retry_http_errors():
+    f = _SessionFetcher(fails=1, status=404)
+    with pytest.raises(FetchError):
+        request(f, "https://api.bseindia.com/x")
+    assert f.calls == 1

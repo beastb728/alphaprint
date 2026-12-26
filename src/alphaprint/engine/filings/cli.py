@@ -9,6 +9,7 @@ Use a dev store while the workstreams run in parallel:
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -19,9 +20,10 @@ import duckdb
 import typer
 
 from alphaprint.core import config
+from alphaprint.core.http import Fetcher
 from alphaprint.core.store import Store
 from alphaprint.engine.filings import bse, nse, pdfs, ratings, refdata, sebi
-from alphaprint.engine.filings.common import FilingsFetcher, LockedStore, ensure_tables, log
+from alphaprint.engine.filings.common import LockedStore, ensure_tables, log
 
 app = typer.Typer(no_args_is_help=True, help="Filings collectors (PIT, SAST, BSE, ratings, SEBI)")
 
@@ -48,8 +50,18 @@ def _setup_logging(verbose: bool) -> None:
     log.setLevel(logging.INFO)
 
 
+# DuckDB's own caps (its defaults are 80% of RAM and one thread per core). Each thread pins its
+# own blocks of large announcement payloads: the attachment queue query ran out of 1 GB with
+# 12 threads, fits in 1 GB with 4 and in 512 MB with 2 (process peak ~0.8 GB). Long runs on a
+# busy machine can lower both through the environment.
+DUCKDB_MEMORY = os.environ.get("ALPHAPRINT_FILINGS_DUCKDB_MEMORY", "1GB")
+DUCKDB_THREADS = int(os.environ.get("ALPHAPRINT_FILINGS_DUCKDB_THREADS", "4"))
+
+
 def _open(store_path: Path | None) -> LockedStore:
     s = LockedStore(Store(store_path or config.STORE_PATH))
+    s.execute(f"SET memory_limit = '{DUCKDB_MEMORY}'")
+    s.execute(f"SET threads = {DUCKDB_THREADS}")
     ensure_tables(s)
     refdata.ensure_tables(s)
     pdfs.ensure_tables(s)
@@ -57,7 +69,7 @@ def _open(store_path: Path | None) -> LockedStore:
     return s
 
 
-def _resolver(store: LockedStore, fetcher: FilingsFetcher, refresh: bool = False
+def _resolver(store: LockedStore, fetcher: Fetcher, refresh: bool = False
               ) -> refdata.Resolver:
     res = refdata.Resolver.load(store)
     if refresh or len(res) == 0:
@@ -71,7 +83,7 @@ def _parse_date(s: str | None, default: date) -> date:
     return date.fromisoformat(s) if s else default
 
 
-def _pdf_loop(store: LockedStore, fetcher: FilingsFetcher, resolver: refdata.Resolver,
+def _pdf_loop(store: LockedStore, fetcher: Fetcher, resolver: refdata.Resolver,
               ann_running: threading.Event, limit: int | None) -> int:
     """Parse attachments as the announcement backfill stores them, newest first, until the
     backfill has finished and nothing is pending (or `limit` attachments are done)."""
@@ -90,7 +102,7 @@ def _pdf_loop(store: LockedStore, fetcher: FilingsFetcher, resolver: refdata.Res
 def _run_source(source: str, store: LockedStore, resolver: refdata.Resolver, start: date,
                 end: date, force: bool, pdf_limit: int | None,
                 ann_running: threading.Event | None = None) -> int:
-    fetcher = FilingsFetcher()
+    fetcher = Fetcher()
     if source in ("nse_pit", "nse_sast29", "nse_sast31"):
         return nse.collect_simple(store, fetcher, resolver, source, start, end, force)
     if source == "nse_pit_gg":
@@ -130,7 +142,7 @@ def backfill(
     if unknown:
         raise typer.BadParameter(f"unknown sources {unknown}; choose from {SOURCES}")
     s = _open(store)
-    resolver = _resolver(s, FilingsFetcher())
+    resolver = _resolver(s, Fetcher())
     results: dict[str, int | str] = {}
     ann_running = threading.Event()
     if "bse_ann" in chosen:
@@ -141,8 +153,10 @@ def backfill(
             if src not in chosen:
                 continue
             try:
+                # bse_pdf always goes through the batch loop (events rebuilt every batch); the
+                # flag is unset when bse_ann isn't part of this run, so it stops at an empty queue.
                 results[src] = _run_source(src, s, resolver, d_start, d_end, force, pdf_limit,
-                                           ann_running if "bse_ann" in chosen else None)
+                                           ann_running)
             except Exception as exc:  # noqa: BLE001 - one failing source must not stop the rest
                 log.exception("source %s failed", src)
                 results[src] = f"failed: {exc}"
@@ -172,18 +186,17 @@ def daily(
     """Incremental run: last days of every source plus the SEBI RSS feed. Safe to repeat."""
     _setup_logging(verbose)
     s = _open(store)
-    fetcher = FilingsFetcher()
+    fetcher = Fetcher()
     last = s.last_fetch(refdata.SOURCE)
-    s.execute("SELECT 1")  # drain: duckdb 2.0.1 keeps fetchone()'s result open and blocks writes
     stale = last is None or (datetime.now(last.tzinfo) - last).days >= 7
     resolver = _resolver(s, fetcher, refresh=stale)
     results: dict[str, int | str] = {}
     jobs: list[tuple[str, Callable[[], int]]] = [
-        ("nse", lambda: nse.daily(s, FilingsFetcher(), resolver)),
-        ("bse_ann", lambda: bse.daily(s, FilingsFetcher(), resolver)
-         + pdfs.run_all(s, FilingsFetcher(), resolver, pdf_limit)),
-        ("crisil", lambda: ratings.daily(s, FilingsFetcher(), resolver)),
-        ("sebi", lambda: sebi.daily(s, FilingsFetcher(), resolver)),
+        ("nse", lambda: nse.daily(s, Fetcher(), resolver)),
+        ("bse_ann", lambda: bse.daily(s, Fetcher(), resolver)
+         + pdfs.run_all(s, Fetcher(), resolver, pdf_limit)),
+        ("crisil", lambda: ratings.daily(s, Fetcher(), resolver)),
+        ("sebi", lambda: sebi.daily(s, Fetcher(), resolver)),
     ]
 
     def run(name: str, fn: Callable[[], int]) -> None:
@@ -242,7 +255,7 @@ def refdata_cmd(store: Path = typer.Option(None), use_cache: bool = False) -> No
     """Refresh the BSE scrip master and the NSE equity list used for ISIN mapping."""
     _setup_logging(True)
     s = _open(store)
-    counts = refdata.refresh(s, FilingsFetcher(), use_cache=use_cache)
+    counts = refdata.refresh(s, Fetcher(), use_cache=use_cache)
     s.close()
     typer.echo(counts)
 
@@ -256,7 +269,7 @@ def pdfs_cmd(limit: int = typer.Option(None, help="Max attachments per purpose")
     allotment / EGM / fund-raising filings whose text does not say 'preferential'."""
     _setup_logging(True)
     s = _open(store)
-    fetcher = FilingsFetcher()
+    fetcher = Fetcher()
     resolver = refdata.Resolver.load(s)
     handled: list[str] = []
     for p in purpose or pdfs.PURPOSES:

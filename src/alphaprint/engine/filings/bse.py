@@ -22,7 +22,7 @@ import math
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
-from alphaprint.core.http import FetchError
+from alphaprint.core.http import Fetcher, FetchError
 from alphaprint.core.models import Event, EventType
 from alphaprint.core.timeutil import now_ist
 from alphaprint.engine.filings import classify
@@ -30,7 +30,6 @@ from alphaprint.engine.filings.common import (
     BSE_HEADERS,
     BSE_REFERER,
     PARSE_ERRORS,
-    FilingsFetcher,
     LockedStore,
     clean,
     done_keys,
@@ -259,7 +258,7 @@ def parse_rows(rows: Iterable[dict], fetched_at: datetime, resolver: Resolver,
 
 # -- collection -----------------------------------------------------------------------------
 
-def collect_day(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver, day: date,
+def collect_day(store: LockedStore, fetcher: Fetcher, resolver: Resolver, day: date,
                 pdf_cache: PdfCache | None = None) -> tuple[int, list[str]]:
     d = day.strftime("%Y%m%d")
     paths: list[str] = []
@@ -282,7 +281,7 @@ def collect_day(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver,
     return n_events, paths
 
 
-def collect(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver, start: date,
+def collect(store: LockedStore, fetcher: Fetcher, resolver: Resolver, start: date,
             end: date, force: bool = False, newest_first: bool = False) -> int:
     from alphaprint.engine.filings.pdfs import load_cache
 
@@ -296,22 +295,30 @@ def collect(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver, sta
     if newest_first:
         days.reverse()
     total = 0
-    for day in days:
-        key = day.isoformat()
-        if key in finished:
-            continue
-        try:
-            n, paths = collect_day(store, fetcher, resolver, day, pdf_cache)
-        except FetchError as exc:
-            set_progress(store, SRC_ANN, key, "error", None, error=str(exc))
-            continue
-        except PARSE_ERRORS as exc:
-            log.exception("bse day failed %s", key)
-            set_progress(store, SRC_ANN, key, "error", None, error=f"parse: {exc}")
-            continue
-        set_progress(store, SRC_ANN, key, window_status(day, settle_days=1), n, paths, now_ist())
-        total += n
-        log.info("%s %s: %d events", SRC_ANN, key, n)
+    todo = [d for d in days if d.isoformat() not in finished]
+    # A second pass retries the days whose download failed in this run (a network blip, a sleep).
+    for attempt in (1, 2):
+        failed: list[date] = []
+        for day in todo:
+            key = day.isoformat()
+            try:
+                n, paths = collect_day(store, fetcher, resolver, day, pdf_cache)
+            except FetchError as exc:
+                set_progress(store, SRC_ANN, key, "error", None, error=str(exc))
+                failed.append(day)
+                continue
+            except PARSE_ERRORS as exc:
+                log.exception("bse day failed %s", key)
+                set_progress(store, SRC_ANN, key, "error", None, error=f"parse: {exc}")
+                continue
+            set_progress(store, SRC_ANN, key, window_status(day, settle_days=1), n, paths,
+                         now_ist())
+            total += n
+            log.info("%s %s: %d events", SRC_ANN, key, n)
+        if not failed or attempt == 2:
+            break
+        log.info("%s: retrying %d days whose download failed", SRC_ANN, len(failed))
+        todo = failed
     return total
 
 
@@ -326,6 +333,6 @@ def reparse(store: LockedStore, resolver: Resolver) -> int:
     return n
 
 
-def daily(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver, days: int = 2) -> int:
+def daily(store: LockedStore, fetcher: Fetcher, resolver: Resolver, days: int = 2) -> int:
     today = now_ist().date()
     return collect(store, fetcher, resolver, today - timedelta(days=days), today)

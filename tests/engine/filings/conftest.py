@@ -10,7 +10,7 @@ import pytest
 
 from alphaprint.core import config
 from alphaprint.core.http import FetchError, FetchResult
-from alphaprint.engine.filings import pdfs, ratings, refdata
+from alphaprint.engine.filings import common, pdfs, ratings, refdata
 from alphaprint.engine.filings.common import LockedStore, ensure_tables
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "engine" / "filings"
@@ -18,6 +18,12 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "engine" / "filing
 
 def fx(name: str) -> bytes:
     return (FIXTURES / name).read_bytes()
+
+
+@pytest.fixture(autouse=True)
+def _no_network_retry_wait(monkeypatch):
+    """The retry after a network failure waits 30 s in real runs; tests don't wait."""
+    monkeypatch.setattr(common, "NET_RETRY_WAIT", 0)
 
 
 @pytest.fixture
@@ -66,3 +72,19 @@ class FakeFetcher:
         key = f"{url}?smid={data.get('smid')}&page={data.get('doDirect')}" \
             if isinstance(data, dict) else url
         return self._match(key)
+
+
+class FlakyFetcher(FakeFetcher):
+    """FakeFetcher whose URLs containing `fail_on` raise a network error (no HTTP status, as a
+    timeout does) their first `fails` times."""
+
+    def __init__(self, routes: dict[str, bytes], fail_on: str, fails: int):
+        super().__init__(routes)
+        self.fail_on, self.fails, self.failed = fail_on, fails, 0
+
+    def get(self, url, *, params=None, headers=None, referer=None) -> FetchResult:
+        if self.fail_on in url and self.failed < self.fails:
+            self.failed += 1
+            self.calls.append(url)
+            raise FetchError(url, None, "timed out")
+        return super().get(url, params=params, headers=headers, referer=referer)

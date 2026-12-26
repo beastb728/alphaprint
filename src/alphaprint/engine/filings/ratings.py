@@ -24,13 +24,12 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from urllib.parse import quote
 
-from alphaprint.core.http import FetchError
+from alphaprint.core.http import Fetcher, FetchError
 from alphaprint.core.models import Event, EventType
 from alphaprint.core.timeutil import now_ist
 from alphaprint.engine.filings.classify import classify_rating_text
 from alphaprint.engine.filings.common import (
     JSON_ACCEPT,
-    FilingsFetcher,
     LockedStore,
     clean,
     done_keys,
@@ -179,7 +178,7 @@ def _save_records(store: LockedStore, records: list[dict]) -> None:
              for r in records])
 
 
-def collect(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver, start: date,
+def collect(store: LockedStore, fetcher: Fetcher, resolver: Resolver, start: date,
             end: date, force: bool = False) -> int:
     ensure_tables(store)
     finished = set() if force else done_keys(store, SRC_CRISIL)
@@ -232,7 +231,7 @@ def reparse(store: LockedStore, resolver: Resolver) -> int:
     return n
 
 
-def daily(store: LockedStore, fetcher: FilingsFetcher, resolver: Resolver) -> int:
+def daily(store: LockedStore, fetcher: Fetcher, resolver: Resolver) -> int:
     today = now_ist().date()
     first = date(today.year, today.month, 1)
     start = date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1) \
