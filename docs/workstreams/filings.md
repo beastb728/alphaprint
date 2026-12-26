@@ -1,7 +1,7 @@
 # Workstream status: filings
 
 Owner: the filings workstream. Contracts: docs/ARCHITECTURE.md. Code:
-`src/alphaprint/engine/filings/`, tests: `tests/engine/filings/` (132 unit tests on recorded samples in
+`src/alphaprint/engine/filings/`, tests: `tests/engine/filings/` (133 unit tests on recorded samples in
 `tests/fixtures/engine/filings/`, no network). Dev store: `data/dev/filings.duckdb`.
 
 ## What works
@@ -168,8 +168,10 @@ attachment thread died at 20:09 on a DuckDB out-of-memory error (fixed by the th
 After a clean `reparse` of every source, run 7 (`filings_backfill_7.log`, `-s bse_pdf`) started
 on the remaining ~28,000 queued attachments, almost all preferential candidates. At 22:53 IST
 systemd-oomd killed it, together with the Claude app's scope, because memory pressure on
-`user@1000.service` stayed above 50% for 20 s. Run 8 (`filings_backfill_8.log`) carries on from
-the queue at lower memory, about 16 h at BSE's pace. While a backfill runs, `alphaprint daily run`
+`user@1000.service` stayed above 50% for 20 s. Run 8 died at once on its own 2 GB cap: pdfplumber
+kept every page of a 27 MB preferential filing in memory (~2.2 GB). With pages closed after
+parsing, run 9 (`filings_backfill_9.log`, from 23:56 IST) carries on from the queue at ~0.85 GB,
+about 16 h at BSE's pace. While a backfill runs, `alphaprint daily run`
 and the 21:30 timer skip filings (they check `pgrep -f "filings backfill"`).
 
 Memory, for long runs:
@@ -195,7 +197,7 @@ systemd-run --user --scope --unit=alphaprint-filings-backfill-$(date +%m%d%H%M) 
 ```
 
 Coverage after the clean reparse (2026-12-26 22:25 IST), events by `first_public_at` year (IST),
-with the share that carries an ISIN. Preferential allotments will grow a little as run 8 parses
+with the share that carries an ISIN. Preferential allotments will grow a little as run 9 parses
 the remaining candidate attachments.
 
 | Source / type | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total | ISIN |
