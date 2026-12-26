@@ -1,7 +1,7 @@
 # Workstream status: filings
 
 Owner: the filings workstream. Contracts: docs/ARCHITECTURE.md. Code:
-`src/alphaprint/engine/filings/`, tests: `tests/engine/filings/` (126 unit tests on recorded samples in
+`src/alphaprint/engine/filings/`, tests: `tests/engine/filings/` (132 unit tests on recorded samples in
 `tests/fixtures/engine/filings/`, no network). Dev store: `data/dev/filings.duckdb`.
 
 ## What works
@@ -146,29 +146,83 @@ the order date, or the BSE dissemination date.
   (`data/raw/bse_pdf_text/`). Non-preferential attachments over 8 MB (BSE's `Fld_Attachsize`)
   are skipped (`status = 'skipped'`). Postal-ballot notices are not scanned for preferential
   issues (a sample of 8 had none).
+- **Network failures.** A request that fails without an HTTP status (all of core's tries timed
+  out) is tried once more on a fresh HTTP session after 30 s (`common.request`); this is what
+  recovers a run after a laptop sleep. A BSE day that still fails is marked `error` and retried
+  at the end of the same run, and again by the next run. An attachment that fails on the
+  network stays queued instead of being marked failed.
 - **Backfill order.** BSE announcements run newest first, so recent years fill first; the
   attachment thread parses what has landed, newest first, alongside (attachments are on
   `www.bseindia.com`, announcements on `api.bseindia.com`).
 
 ## Coverage by year
 
-Backfill started 2026-12-25 ~12:00 IST (`data/dev/logs/filings_backfill_4.log`). Expected run
-times at the polite pace: NSE legacy PIT ~35 min, NSE XBRL PIT ~4 h (one file per filing since
-May 2026), BSE announcements ~14 h (≈25 pages a day back to 2020), attachments ~1–2 days
-(continues after the announcements finish, until the queue is empty). SAST, pledges, CRISIL
-and SEBI finished in the first hour.
+Backfill started 2026-12-25 ~12:00 IST (`data/dev/logs/filings_backfill_4.log`). SAST,
+pledges, CRISIL and SEBI finished in the first hour; NSE legacy and XBRL PIT within ~5 h. That
+run was stopped from outside (SIGTERM, 2026-12-26 09:57 IST) with BSE announcements back to
+2021-08-07. Run 5 (`filings_backfill_5.log`, under the `alphaprint` package) reached 2020-08-14,
+then hung when the laptop slept 13:22–19:58 IST: its pooled connections were dead, every request
+timed out, and it marked 2020-08-10..13 `error`. Run 6 (`filings_backfill_6.log`, from 20:06 IST)
+re-fetched those days and finished BSE announcements back to 2020-01-01 at 21:58 IST. Its
+attachment thread died at 20:09 on a DuckDB out-of-memory error (fixed by the thread cap below).
+After a clean `reparse` of every source, run 7 (`filings_backfill_7.log`, `-s bse_pdf`) started
+on the remaining ~28,000 queued attachments, almost all preferential candidates. At 22:53 IST
+systemd-oomd killed it, together with the Claude app's scope, because memory pressure on
+`user@1000.service` stayed above 50% for 20 s. Run 8 (`filings_backfill_8.log`) carries on from
+the queue at lower memory, about 16 h at BSE's pace. While a backfill runs, `alphaprint daily run`
+and the 21:30 timer skip filings (they check `pgrep -f "filings backfill"`).
 
-Mid-run snapshot (2026-12-25 12:10 IST), events by `first_public_at` year:
+Memory, for long runs:
 
-| Source / type | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
-|---|---|---|---|---|---|---|---|
-| `nse_sast29` sast_disclosure | 5,034 | 4,855 | 4,293 | 4,743 | 4,825 | 5,536 | 5,925 |
-| `nse_sast31` pledge | 3,923 | 3,283 | 2,242 | 1,471 | 964 | 723 | 827 |
-| `sebi_orders` sebi_order (linked to ISIN) | 1,101 (431) | 1,442 (514) | 1,592 (492) | 1,870 (238) | 632 (169) | 602 (150) | 539 (113) |
-| `crisil` rating_action (listed issuers) | 78 | 38 | 61 | 59 | 43 | 160 | 642+ |
+- **DuckDB caps.** DuckDB defaults to 80% of RAM and one thread per core (12 here). Each thread
+  holds its own blocks of large announcement payloads, so the attachment queue query ran out of
+  1 GB with 12 threads. It fits in 1 GB with 4 threads and in 512 MB with 2 (process peak
+  ~0.8 GB; a 200-attachment batch rebuild too). The defaults are 1 GB and 4 threads;
+  `ALPHAPRINT_FILINGS_DUCKDB_MEMORY` and `ALPHAPRINT_FILINGS_DUCKDB_THREADS` lower them.
+- **systemd-oomd.** oomd acts on pressure across the whole user slice and kills the leaf cgroups
+  with the most reclaim activity first. A `MemoryHigh` throttle makes the scope reclaim
+  constantly, so it is left out. `ManagedOOMPreference=avoid` does not help here: oomd ignores it
+  on cgroups not owned by root, which every `systemd-run --user` scope is. A smaller working set
+  is the only protection; a killed run resumes from `fil_progress` and `fil_pdf`.
 
-ISIN coverage: 92–99% of SAST and pledge events (older years lower: renamed symbols). The
-final table (all sources) replaces this one when the backfill completes.
+```bash
+systemd-run --user --scope --unit=alphaprint-filings-backfill-$(date +%m%d%H%M) \
+  -p MemoryMax=2G -p MemorySwapMax=512M -- \
+  env ALPHAPRINT_STORE=data/dev/filings.duckdb \
+      ALPHAPRINT_FILINGS_DUCKDB_MEMORY=512MB ALPHAPRINT_FILINGS_DUCKDB_THREADS=2 \
+  uv run alphaprint engine filings backfill --start 2020-01-01 -s bse_pdf \
+  > data/dev/logs/filings_backfill_N.log 2>&1
+```
+
+Coverage after the clean reparse (2026-12-26 22:25 IST), events by `first_public_at` year (IST),
+with the share that carries an ISIN. Preferential allotments will grow a little as run 8 parses
+the remaining candidate attachments.
+
+| Source / type | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total | ISIN |
+|---|---|---|---|---|---|---|---|---|---|
+| `nse_pit` insider_trade | 30,667 | 34,325 | 19,280 | 18,817 | 16,991 | 13,605 | 4,458 | 138,143 | 95% |
+| `nse_pit_gg` insider_trade | – | – | – | – | – | – | 10,717 | 10,717 | 100% |
+| `nse_sast29` sast_disclosure | 5,034 | 4,855 | 4,293 | 4,743 | 4,825 | 5,536 | 5,925 | 35,211 | 96% |
+| `nse_sast31` pledge | 3,923 | 3,283 | 2,242 | 1,471 | 964 | 723 | 827 | 13,433 | 94% |
+| `bse_ann` announcement | 278,976 | 286,680 | 298,182 | 310,175 | 343,329 | 330,436 | 338,018 | 2,185,796 | 99% |
+| `bse_ann` preferential_allotment | 494 | 788 | 973 | 1,702 | 2,998 | 2,970 | 3,075 | 13,000 | 100% |
+| `bse_ann` auditor_resignation | 241 | 274 | 251 | 359 | 528 | 387 | 446 | 2,486 | 100% |
+| `bse_ann` rating_action | 1,042 | 1,425 | 1,427 | 1,832 | 2,133 | 2,555 | 2,990 | 13,404 | 97% |
+| `crisil` rating_action | 70 | 36 | 61 | 59 | 43 | 141 | 847 | 1,257 | 100% |
+| `sebi_orders` sebi_order | 1,101 | 1,442 | 1,592 | 1,870 | 632 | 602 | 539 | 8,140 | 27% |
+
+- BSE announcements run from 2020-01-01 02:29 to 2026-12-26 17:58 IST. Every day from 2020-01-01
+  is `done` in `fil_progress` except the last one or two, which stay `partial` for `daily`.
+- Preferential stages: allotment 4,530 (2,846 with named allottees), shareholder approval 2,777,
+  board approval 2,758, EGM notice 1,690, in-principle 1,245. 6,667 were recognised from the
+  attachment, 6,333 from the announcement text.
+- Rating actions (BSE and CRISIL together): reaffirm 6,718, new 2,678, upgrade 2,293, downgrade
+  1,157, issuer not cooperating 897, withdrawn 380, default 306, watch negative 157, watch
+  positive 75.
+- SEBI's listing pages also returned 362 orders from 2007–2019 (the page that crosses the start
+  date and one more); they are kept. Most orders name only people, hence 27% with an ISIN.
+- NSE symbol-only feeds (legacy PIT, SAST, pledges) miss an ISIN mainly for symbols renamed since
+  the filing.
 
 ## Known gaps
 
@@ -200,15 +254,13 @@ final table (all sources) replaces this one when the backfill completes.
 
 ## Requests to coordinator
 
-1. `alphaprint.core.http.Fetcher.post(url, data, headers=None, referer=None)` with the same pacing
-   and retries; `filings.common.FilingsFetcher` adds it by subclassing until then.
-2. Add `nseindia.in`, `www.nseindia.in`, `nsearchives.nseindia.in` (3 s), `www.crisilratings.com`
-   (2 s) to `DEFAULT_INTERVALS`, and treat `nseindia.in` like `nseindia.com` for warming.
-   `_host_key` maps hosts only through the module-level dict, so per-instance intervals work only
-   for exact host names.
-3. duckdb 2.0.1: `Store.last_fetch` / `counts` / `trading_days` use `fetchone()`, which leaves a
-   result open and makes the next write fail (see the signals note). Filings drains with
-   `SELECT 1` after `last_fetch`.
-4. When merging stores: filings owns the tables `fil_progress`, `fil_bse_scrips`,
+Landed in core and used by filings: `Fetcher.post`, NSE `.in` hosts and CRISIL in
+`DEFAULT_INTERVALS`, `nseindia.in` warming, warm-up inside the retry loop, and draining
+`fetchone()` results in `Store`. The filings `Fetcher` subclass and the `SELECT 1` drain are gone.
+
+1. When merging stores: filings owns the tables `fil_progress`, `fil_bse_scrips`,
    `fil_nse_equity`, `fil_crisil_rationales`, `fil_pdf`; `events` rows from sources `nse_pit`,
    `nse_pit_gg`, `nse_sast29`, `nse_sast31`, `bse_ann`, `crisil`, `sebi_orders`.
+2. `Fetcher`: after a network failure (no HTTP status), drop the session and open a new one
+   before the next try. After a laptop sleep, every retry on the old session timed out.
+   Filings does this itself in `common.renew_session`, which replaces the private `_session`.
