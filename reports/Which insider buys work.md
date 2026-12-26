@@ -87,12 +87,45 @@ The edge is mostly a 60-day effect. Against similar stocks, the 5- and 20-day ga
   orders in ₹1–10 Cr/day stocks will pay more slippage.
 - These are event averages, not a portfolio. The backtest with position limits is the real test.
 
-## Suggested changes to S1 (not made yet)
+## S1 rebuilt around rule C: backtest
 
-- Drop the prior-fall gate. At most, skip buys after a fall of more than 30%.
-- Size band ₹500–2,000 Cr, read from `mkt_market_cap` (today S1 estimates size from insider
-  filings), and require at least ₹1 Cr median daily value.
-- Hold 60 trading days instead of 40.
-- Weight director/KMP buys above promoter buys. Drop the cluster and buy-size bonuses, which
-  did not hold out of sample.
-- Then rerun the full backtest, keeping 2024–26 as the holdout.
+S1 now follows rule C (commit `90b46fe`):
+
+- every insider category, with directors, KMP and others ranked above promoters
+- company worth ₹500–2,000 Cr, read from `mkt_market_cap`
+- at least ₹1 Cr median daily value
+- no "after a fall" gate; only a fall of more than 30% blocks
+- 60-day hold
+
+Same rehearsal data, the same vetoes (S3–S6), ₹10 lakh, 20 positions, after costs and tax:
+
+| | Old S1 | New S1 | Equal-weight universe (no costs or tax) | Nifty 50 |
+|---|---|---|---|---|
+| CAGR | 6.4% | **22.7%** | 25.6% | 11.0% |
+| Max drawdown | −40.6% | −31.6% | −42.9% | −38.4% |
+| Sharpe | 0.08 | 0.82 | 0.99 | 0.33 |
+| Hit rate / mean trade | 51.5% / 2.5% | 56.6% / 7.5% | | |
+
+| Year | New S1 | Equal-weight | Nifty |
+|---|---|---|---|
+| 2020 | 33.1% | 44.0% | 14.8% |
+| 2021 | 68.7% | 82.5% | 24.1% |
+| 2022 | 12.4% | 8.6% | 4.3% |
+| 2023 | 26.4% | 46.4% | 20.0% |
+| 2024 | 22.2% | 29.1% | 8.8% |
+| 2025 | −7.5% | −8.1% | 10.5% |
+| 2026 | 15.6% | −1.1% | −3.2% |
+
+How to read it:
+
+- **2024–26 is the fair test,** because the rule was chosen on 2020–23. Over those three years
+  the strategy compounded about +31%, against +17% for the equal-weight universe and +16% for
+  the Nifty. That is after costs and tax for the strategy and before them for both benchmarks.
+- **2020–23 is in-sample,** so treat it as an upper bound. Even there the strategy trailed the
+  equal-weight universe during the small-cap boom. That benchmark pays no costs or tax and holds
+  stocks that cannot really be traded.
+- Beta against the equal-weight universe is 0.82, with alpha of about +2.5% a year. Against the
+  Nifty, alpha is about +16.5% a year, mostly from tilting to smaller companies.
+- S2 added little: 39 trades, +2.3% on average.
+- Still to do: run it on the full data once the filings backfill finishes, and paper-trade it
+  before trusting it.
