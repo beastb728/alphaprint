@@ -314,7 +314,7 @@ def run_report(store: Store, cfg: BacktestConfig, start: date, end: date | None,
     rules = next(r.summary for r in results if r.name.startswith("rules only"))
     s8_days = int((fr["strength"] < 0.999).sum()) if not fr.empty else 0
     lines = [
-        f"# Crypto backtest: BTC/ETH core + altcoin sleeve with S7 and S8 ({stamp})",
+        f"# Crypto backtest: BTC/ETH core + altcoin sleeve with S7; S8 tested, off ({stamp})",
         "",
         (f"Period {start} to {end} (UTC days). Starting capital {_money(cfg.initial_cash)} USDT. "
          f"Decisions at each daily close, fills at the next daily open. Fees {cfg.fee_rate:.2%} "
@@ -336,7 +336,7 @@ def run_report(store: Store, cfg: BacktestConfig, start: date, end: date | None,
         (f"- Buy-and-hold pays tax once, at the end; the strategy pays every year and cannot "
          f"set off {_money(strat['untaxed_losses'])} USDT of losing sells. "
          "That is the tax wall from the research: judge any rule after tax, trade by trade."),
-        *[_effect_line(name, results, notax_s) for name in ("S7 only", "S8 only")],
+        *[_effect_line(name, results, notax_s) for name in ("S7 only (strategy)", "S8 only")],
         ("- 'CAGR of equity' is the account as it ran, with each year's tax already paid out of "
          "it; buy-and-hold has paid nothing yet, so compare the after-tax columns."),
         "",

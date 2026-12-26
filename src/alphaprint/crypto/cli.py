@@ -74,9 +74,10 @@ def signals(
     end: str = typer.Option(None, help="Last day (default: today)"),
     min_pct: float = typer.Option(1.0, help="S7: team+investor unlock size, % of total supply"),
     write: bool = typer.Option(True, help="Save outputs with Store.write_signals"),
+    s8: bool = typer.Option(False, "--s8/--no-s8", help="Also run S8 (off: it hurt after tax)"),
     store: Path = typer.Option(None, help=_STORE_HELP),
 ) -> None:
-    """Run S7 (unlock veto) and S8 (crash-risk throttle) and print the latest state."""
+    """Run S7 (unlock veto), and S8 (crash-risk throttle) if asked, and print the latest state."""
     from alphaprint.crypto.features import build_features, store_features
     from alphaprint.crypto.signals import S7Params, run_s7, run_s8
     from alphaprint.crypto.unlocks import load_unlocks, store_unlocks
@@ -89,17 +90,18 @@ def signals(
         feats = build_features(s)
         store_features(s, feats)
         s7 = run_s7(unlocks, d0, d1, S7Params(min_pct_supply=min_pct))
-        s8 = run_s8(feats, d0, d1)
+        s8_out = run_s8(feats, d0, d1) if s8 else []
         run_id = f"crypto-{datetime.now(UTC):%Y%m%dT%H%M%S}"
         if write:
-            s.write_signals(s7 + s8, run_id)
-        typer.echo(f"S7 veto windows: {len(s7)}; S8 throttle days: {len(s8)}; run_id {run_id}")
+            s.write_signals(s7 + s8_out, run_id)
+        s8_note = len(s8_out) if s8 else "off"
+        typer.echo(f"S7 veto windows: {len(s7)}; S8 throttle days: {s8_note}; run_id {run_id}")
         now = datetime.now(UTC)
         active = [o for o in s7 if o.as_of <= now and (o.expires_at is None or o.expires_at > now)]
         for o in active:
             typer.echo(f"  VETO {o.symbol:6} until {o.expires_at:%Y-%m-%d}: {o.reason}")
-        if s8:
-            last = max(s8, key=lambda o: o.as_of)
+        if s8_out:
+            last = max(s8_out, key=lambda o: o.as_of)
             typer.echo(f"  latest S8 throttle {last.strength:.2f} at {last.as_of:%Y-%m-%d}: "
                        f"{last.reason}")
         if not feats.empty:

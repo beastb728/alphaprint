@@ -205,7 +205,7 @@ def test_throttle_scales_exposure():
                          datetime(2021, 1, 1, tzinfo=UTC) + timedelta(days=k), "t", strength=0.5,
                          expires_at=datetime(2021, 1, 1, tzinfo=UTC) + timedelta(days=k, hours=36))
             for k in range(60, 120)]
-    r = run_backtest(prices, sigs, _cfg(), date(2021, 1, 1)).daily.set_index("day")
+    r = run_backtest(prices, sigs, _cfg(use_s8=True), date(2021, 1, 1)).daily.set_index("day")
     assert r.loc[date(2021, 2, 20), "gross"] == pytest.approx(1.0, abs=0.02)
     assert r.loc[date(2021, 4, 1), "gross"] == pytest.approx(0.5, abs=0.03)
     assert r.loc[date(2021, 6, 1), "gross"] == pytest.approx(1.0, abs=0.05)
@@ -262,3 +262,13 @@ def test_build_features_drops_unclosed_day(store):
     f = build_features(store, now=datetime(2024, 1, 2, 12, tzinfo=UTC))
     assert f["day"].tolist() == [date(2024, 1, 1)]  # 2024-01-02 closes at midnight
     assert len(build_features(store, now=datetime(2024, 1, 3, tzinfo=UTC))) == 2
+
+
+def test_throttle_off_by_default():
+    prices = _prices()
+    sigs = [SignalOutput("S8", SignalKind.THROTTLE,
+                         datetime(2021, 1, 1, tzinfo=UTC) + timedelta(days=k), "t", strength=0.5,
+                         expires_at=datetime(2021, 1, 1, tzinfo=UTC) + timedelta(days=k, hours=36))
+            for k in range(60, 120)]
+    r = run_backtest(prices, sigs, _cfg(), date(2021, 1, 1)).daily.set_index("day")
+    assert r.loc[date(2021, 4, 1), "gross"] == pytest.approx(1.0, abs=0.02)
