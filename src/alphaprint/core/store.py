@@ -312,6 +312,25 @@ class Store:
             df["payload"] = df["payload"].map(lambda p: json.loads(p) if isinstance(p, str) else p)
         return df
 
+    def identifier_pairs(self, as_of: datetime) -> list[tuple[str, str]]:
+        """Distinct (isin, symbol) pairs on events public at or before `as_of`, ordered by each
+        pair's first event (first_public_at, event_id). Same order as reading `events()` and
+        dropping duplicates, without loading every payload into memory."""
+        require_aware(as_of, "as_of")
+        rows = self.con.execute(
+            """
+            SELECT isin, symbol FROM (
+                SELECT isin, symbol, first_public_at, event_id,
+                       row_number() OVER (PARTITION BY isin, symbol
+                                          ORDER BY first_public_at, event_id) AS rn
+                FROM events
+                WHERE first_public_at <= ? AND isin IS NOT NULL AND symbol IS NOT NULL
+            ) WHERE rn = 1 ORDER BY first_public_at, event_id
+            """,
+            [as_of],
+        ).fetchall()
+        return [(i, s) for i, s in rows]
+
     # -- prices, securities, corporate actions ------------------------------------------------
     def upsert_prices(self, df: pd.DataFrame) -> int:
         if df.empty:

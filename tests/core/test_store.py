@@ -60,6 +60,18 @@ def test_point_in_time_filter(store):
     assert df.iloc[0]["first_public_at"].tzinfo is not None
 
 
+def test_identifier_pairs_point_in_time_and_first_seen_order(store):
+    from dataclasses import replace
+    late = replace(insider_event(ist(2026, 3, 5, 10), key="pit-2"), isin="INE999Z01019",
+                   symbol="XYZ")
+    early = insider_event(ist(2026, 3, 4, 18, 30))
+    again = insider_event(ist(2026, 3, 6, 9), key="pit-3")
+    store.upsert_events([late, early, again])
+    assert store.identifier_pairs(ist(2026, 3, 4, 18, 29)) == []
+    assert store.identifier_pairs(ist(2026, 3, 7)) == [("INE000A01011", "ABC"),
+                                                       ("INE999Z01019", "XYZ")]
+
+
 def test_upsert_keeps_earliest_first_public(store):
     store.upsert_events([insider_event(ist(2026, 3, 5, 10), estimated=False)])
     store.upsert_events([insider_event(ist(2026, 3, 4, 18), estimated=True)])

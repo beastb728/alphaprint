@@ -251,12 +251,9 @@ class RunContext:
         for isin, symbol in rows:
             self.resolver.learn(isin, symbol)
         # Events that carry both identifiers fill gaps (read through the point-in-time API; only
-        # the identifiers are used).
-        ev = self.store.events(as_of=self.end)
-        if not ev.empty:
-            pairs = ev[["isin", "symbol"]].dropna().drop_duplicates()
-            for isin, symbol in pairs.itertuples(index=False):
-                self.resolver.learn(isin, symbol)
+        # the identifiers are read, in SQL, so large stores fit in memory).
+        for isin, symbol in self.store.identifier_pairs(self.end):
+            self.resolver.learn(isin, symbol)
 
     # -- events ---------------------------------------------------------------------------------
     def events(self, types: Sequence[str], lookback_cal_days: int) -> PitEvents:
