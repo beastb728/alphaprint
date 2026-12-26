@@ -228,6 +228,7 @@ class RunContext:
     resolver: SecurityResolver = field(default_factory=SecurityResolver)
     _bars: dict[str, pd.DataFrame] = field(default_factory=dict)
     _calendar: list[date] | None = None
+    _mcap: dict[str, tuple[list[date], list[float | None], list[float | None]]] | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.start, "start")
@@ -344,6 +345,47 @@ class RunContext:
         last_day = t.date() if t.hour >= self.params.prices.bar_public_hour else (
             t.date() - timedelta(days=1))
         return bars[bars["trade_date"] <= last_day]
+
+
+    # -- market cap -----------------------------------------------------------------------------
+    def _load_mcap(self) -> dict[str, tuple[list[date], list[float | None], list[float | None]]]:
+        try:
+            rows = self.store.con.execute(
+                "SELECT isin, trade_date, shares, market_cap_cr FROM mkt_market_cap "
+                "WHERE isin IS NOT NULL ORDER BY isin, trade_date").fetchall()
+        except Exception:  # noqa: BLE001 - a store without the market workstream's table
+            rows = []
+        out: dict[str, tuple[list[date], list[float | None], list[float | None]]] = {}
+        for isin, d, shares, cap in rows:
+            days, sh, caps = out.setdefault(isin, ([], [], []))
+            days.append(as_date(d))
+            sh.append(float(shares) if shares else None)
+            caps.append(float(cap) if cap else None)
+        return out
+
+    def market_cap_cr(self, key: str, as_of: datetime,
+                      raw_close: float | None = None) -> float | None:
+        """Market cap in crore from `mkt_market_cap`: shares from the latest sample public at
+        `as_of` times `raw_close` (the last unadjusted close), else that sample's own market
+        cap. None when the stock has no sample yet."""
+        isin = SecurityResolver.isin(key)
+        if not isin:
+            return None
+        if self._mcap is None:
+            self._mcap = self._load_mcap()
+        found = self._mcap.get(isin)
+        if not found:
+            return None
+        days, shares, caps = found
+        t = to_ist(as_of)
+        last_day = t.date() if t.hour >= self.params.prices.bar_public_hour else (
+            t.date() - timedelta(days=1))
+        i = bisect.bisect_right(days, last_day) - 1
+        if i < 0:
+            return None
+        if shares[i] and raw_close and raw_close > 0:
+            return shares[i] * raw_close / 1e7
+        return caps[i]
 
 
 # -- outputs -------------------------------------------------------------------------------------

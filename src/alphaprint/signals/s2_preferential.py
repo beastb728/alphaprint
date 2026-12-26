@@ -80,7 +80,9 @@ class S2PreferentialAllotment:
             elif vol > p.max_daily_vol:
                 continue
             evidence = pd.concat([insiders.visible(as_of, key=key), ev.to_frame().T])
-            mcap = market_cap_cr(evidence, liq.last_raw_close)
+            mcap = ctx.market_cap_cr(key, as_of, liq.last_raw_close)
+            if mcap is None:
+                mcap = market_cap_cr(evidence, liq.last_raw_close)
             if mcap is not None:
                 if mcap > p.max_market_cap_cr:
                     continue

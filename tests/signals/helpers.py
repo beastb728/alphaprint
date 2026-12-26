@@ -44,6 +44,18 @@ def add_prices(store, closes, start=date(2023, 1, 2), volume=100_000, symbol=SYM
     return days
 
 
+def add_mcap(store, shares: float, day: date = date(2023, 1, 2), isin=ISIN, symbol=SYM,
+             close: float = 100.0) -> None:
+    """One `mkt_market_cap` sample, as the market collector writes it."""
+    from alphaprint.engine.market.mcap import ensure_schema
+
+    ensure_schema(store.con)
+    store.con.execute(
+        "INSERT OR REPLACE INTO mkt_market_cap (trade_date, symbol, series, isin, shares, close, "
+        "market_cap, market_cap_cr, source) VALUES (?, ?, 'EQ', ?, ?, ?, ?, ?, 'test')",
+        [day, symbol, isin, int(shares), close, shares * close, shares * close / 1e7])
+
+
 def path(*legs: tuple[int, float, float]) -> list[float]:
     """Piecewise geometric path: each leg is (n_bars, from_price, to_price)."""
     out: list[float] = []
