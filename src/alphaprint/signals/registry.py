@@ -29,9 +29,14 @@ REGISTRY: dict[str, Callable[[], Signal]] = {
     "S9": S9BulkDeals,
 }
 
+# Signals run when no codes are given. S9 is off: its first event study found bulk-deal buys
+# drift up afterwards (+1.3% abnormal at 20 days), so a don't-chase veto blocks good entries.
+# It stays registered and runs when asked for by code.
+DEFAULT_CODES: tuple[str, ...] = ("S1", "S2", "S3", "S4", "S5", "S6")
+
 
 def build(codes: Sequence[str] | None = None) -> list[Signal]:
-    codes = [c.strip().upper() for c in codes or REGISTRY if c.strip()]
+    codes = [c.strip().upper() for c in codes or DEFAULT_CODES if c.strip()]
     unknown = [c for c in codes if c not in REGISTRY]
     if unknown:
         raise KeyError(f"unknown signal codes {unknown}; known: {sorted(REGISTRY)}")
@@ -40,7 +45,7 @@ def build(codes: Sequence[str] | None = None) -> list[Signal]:
 
 def run_signals(store: Store, start: date, end: date, codes: Sequence[str] | None = None,
                 params: SignalParams | None = None) -> list[SignalOutput]:
-    """Run the chosen signals (default: all) for outputs with as_of in [start, end]."""
+    """Run the chosen signals (default: DEFAULT_CODES) for outputs with as_of in [start, end]."""
     ctx = RunContext.for_dates(store, start, end, params)
     outputs: list[SignalOutput] = []
     for signal in build(codes):

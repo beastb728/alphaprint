@@ -15,6 +15,9 @@ from tests.signals import scenario
 FAR_FUTURE = ist(2100, 1, 1)
 
 
+# The contract covers every registered signal, including those off by default.
+ALL = list(REGISTRY)
+
 def key(o: SignalOutput):
     return (o.signal_code, o.kind.value, o.as_of, o.isin, o.symbol, o.strength, o.hold_days,
             o.expires_at, o.reason, tuple(o.event_ids))
@@ -27,12 +30,12 @@ def full(store):
 
 
 def test_every_signal_fires_in_the_scenario(full):
-    out = run_signals(full, scenario.START, scenario.END)
+    out = run_signals(full, scenario.START, scenario.END, codes=ALL)
     assert {o.signal_code for o in out} == set(REGISTRY)
 
 
 def test_as_of_is_never_before_first_public_at(full):
-    out = run_signals(full, scenario.START, scenario.END)
+    out = run_signals(full, scenario.START, scenario.END, codes=ALL)
     events = full.events(as_of=FAR_FUTURE).set_index("event_id")
     for o in out:
         assert o.event_ids, f"{o.signal_code} cites no events"
@@ -42,7 +45,7 @@ def test_as_of_is_never_before_first_public_at(full):
 
 def test_outputs_are_inside_the_run_and_well_formed(full):
     s, e = ist(2024, 3, 1), ist(2024, 3, 31, 23, 59, 59)
-    for o in run_signals(full, scenario.START, scenario.END):
+    for o in run_signals(full, scenario.START, scenario.END, codes=ALL):
         assert s <= o.as_of <= e
         assert 0.0 <= o.strength <= 1.0
         if o.kind is SignalKind.LONG_ENTRY:
@@ -53,15 +56,15 @@ def test_outputs_are_inside_the_run_and_well_formed(full):
 
 def test_events_public_after_the_run_change_nothing(store, tmp_path):
     scenario.build(store)
-    clean = [key(o) for o in run_signals(store, scenario.START, scenario.END)]
+    clean = [key(o) for o in run_signals(store, scenario.START, scenario.END, codes=ALL)]
     store.upsert_events(scenario.late_events())
-    with_late = [key(o) for o in run_signals(store, scenario.START, scenario.END)]
+    with_late = [key(o) for o in run_signals(store, scenario.START, scenario.END, codes=ALL)]
     assert with_late == clean
 
 
 def test_late_events_are_used_once_public(store):
     scenario.build(store, with_late=True)
-    april = run_signals(store, date(2024, 4, 1), date(2024, 4, 30))
+    april = run_signals(store, date(2024, 4, 1), date(2024, 4, 30), codes=ALL)
     assert any(o.signal_code == "S5" for o in april)  # the April-public default
 
 
@@ -74,13 +77,13 @@ def test_store_reads_never_look_past_the_run_end(full, monkeypatch):
         return real(as_of, *args, **kwargs)
 
     monkeypatch.setattr(full, "events", spy)
-    run_signals(full, scenario.START, scenario.END)
+    run_signals(full, scenario.START, scenario.END, codes=ALL)
     assert seen and max(seen) <= ist(2024, 3, 31, 23, 59, 59)
 
 
 def test_runs_are_deterministic(full):
-    a = [key(o) for o in run_signals(full, scenario.START, scenario.END)]
-    b = [key(o) for o in run_signals(full, scenario.START, scenario.END)]
+    a = [key(o) for o in run_signals(full, scenario.START, scenario.END, codes=ALL)]
+    b = [key(o) for o in run_signals(full, scenario.START, scenario.END, codes=ALL)]
     assert a == b
 
 
@@ -164,3 +167,11 @@ def test_calendar_fills_data_holes_but_keeps_holidays():
     assert date(2024, 1, 3) not in filled  # a one-day closure stays closed
     assert date(2024, 3, 15) in filled  # months of missing bars become weekdays
     assert filled == sorted(set(filled))
+
+
+def test_s9_off_by_default_but_runs_on_request():
+    from alphaprint.signals.registry import DEFAULT_CODES, build
+
+    assert "S9" not in DEFAULT_CODES
+    assert "S9" not in [sig.code for sig in build()]
+    assert [sig.code for sig in build(["S9"])] == ["S9"]

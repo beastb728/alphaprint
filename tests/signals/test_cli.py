@@ -36,7 +36,7 @@ def test_run_writes_signals_and_prints_monthly_counts(store_path):
     assert "2024-03" in res.output and "total" in res.output
     assert "S1 long_entry" in res.output
     df = rows(store_path, "t1")
-    assert set(df["signal_code"]) == {"S1", "S2", "S3", "S4", "S5", "S6", "S9"}
+    assert set(df["signal_code"]) == {"S1", "S2", "S3", "S4", "S5", "S6"}  # S9 off by default
     assert all(isinstance(ids, list) and ids for ids in df["event_ids"])
 
 

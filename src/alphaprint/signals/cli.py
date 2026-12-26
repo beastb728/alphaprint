@@ -11,7 +11,7 @@ import typer
 from alphaprint.core import config
 from alphaprint.core.store import Store
 from alphaprint.signals.params import SignalParams
-from alphaprint.signals.registry import REGISTRY, monthly_counts, run_signals
+from alphaprint.signals.registry import DEFAULT_CODES, REGISTRY, monthly_counts, run_signals
 
 app = typer.Typer(no_args_is_help=True, help="India Tier 1 signals (S1-S6, S9)")
 
@@ -30,7 +30,7 @@ def run(
     end: datetime = typer.Option(..., formats=DATE, help="Last as_of date (IST), YYYY-MM-DD"),
     store: Path = typer.Option(None, help="Store file (default: $ALPHAPRINT_STORE or data/store.duckdb)"),
     run_id: str = typer.Option(None, "--run-id", help="Label for this run (default: timestamp)"),
-    codes: str = typer.Option("", help="Comma-separated signal codes (default: all)"),
+    codes: str = typer.Option("", help="Comma-separated signal codes (default: all but S9)"),
     params: Path = typer.Option(None, help="JSON file of parameter overrides"),
     replace: bool = typer.Option(False, help="Delete earlier rows with the same run id first"),
     dry_run: bool = typer.Option(False, help="Compute and print counts without writing"),
@@ -58,7 +58,8 @@ def run(
 def list_signals() -> None:
     """Registered signals."""
     for code, factory in REGISTRY.items():
-        typer.echo(f"{code:4} {factory.name}")
+        off = "" if code in DEFAULT_CODES else "  (off by default)"
+        typer.echo(f"{code:4} {factory.name}{off}")
 
 
 @app.command("params")
