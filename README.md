@@ -20,9 +20,9 @@ Phase 1 (data engine, Tier 1 signals, backtest and paper ledger) is built and te
 |---|---|
 | `alphaprint engine market` | NSE prices with delivery data, corporate actions, bulk/block deals, surveillance lists, IPO anchors, indices, 2020 onward |
 | `alphaprint engine filings` | NSE insider trades, SAST and pledges; BSE announcements with PDF parsing; CRISIL ratings; SEBI orders |
-| `alphaprint signals` | S1 insider buying, S2 promoter preferential allotments, and vetoes S3–S6 and S9 |
+| `alphaprint signals` | S1 insider buying, S2 promoter preferential allotments, and vetoes S3–S6 (S9 bulk-deal veto off by default: bulk buys drifted up) |
 | `alphaprint backtest` | Indian costs and tax, portfolio simulation, event studies, paper-trading ledger |
-| `alphaprint crypto` | Binance and Deribit history, token-unlock calendar, S7 and S8, taxed crypto backtest |
+| `alphaprint crypto` | Binance and Deribit history, token-unlock calendar, S7 (S8 throttle off by default: it hurt after tax), taxed crypto backtest |
 
 ## Quick start
 

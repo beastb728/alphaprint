@@ -127,6 +127,11 @@ hold_days, expires_at, event_ids, asset_class)` with `kind` one of `long_entry`,
 isin/symbol applies to every holding of its own asset class only. Equity backtests read
 `Store.signals(asset_classes=["in_equity"])` (the backtest's `normalise_signals` filters by
 default), so S8 never cuts stock exposure.
+
+Off by default after the first tests (December 2026): S9, because bulk-deal buys drifted
+*up* afterwards (+1.3% abnormal at 20 days), so the veto blocked good entries; and S8, which
+cut the crypto after-tax CAGR from 30.7% to 11.2%. Both remain in the code: `signals run
+--codes S9` and `crypto signals --s8` (and `BacktestConfig(use_s8=True)`) run them.
 `as_of` is never earlier than the triggering event's `first_public_at`. Signals are deterministic
 given the store and a date range, and record the event ids they used. Outputs are saved with
 `Store.write_signals(outputs, run_id)`. The backtest consumes only `SignalOutput`s.
