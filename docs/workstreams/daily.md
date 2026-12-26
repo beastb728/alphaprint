@@ -137,21 +137,30 @@ A per-store variable beats `ALPHAPRINT_DAILY_STORE`. Settings come from the envi
 If no token is set, the routine still runs, skips sending, and says so in the summary.
 Telegram errors are reported without the token.
 
-## Cron
+## Schedule (systemd user timer)
 
-Run it at 21:30 IST on weekdays. The routine skips holidays itself, and a lock stops a second run
-from starting while one is still going.
-
-```cron
-CRON_TZ=Asia/Kolkata
-30 21 * * 1-5  cd /home/ishaan/Desktop/projects/claude/market && /home/ishaan/.local/bin/uv run alphaprint daily run >> data/reports/daily/cron.log 2>&1
-```
-
-Add it with `crontab -e`. Then check the last run:
+Paper trading has been switched on since 2026-12-26. A systemd user timer runs `scripts/daily.sh` at 21:30 IST on weekdays:
 
 ```bash
-uv run alphaprint daily status
+ln -sf $PWD/deploy/systemd/alphaprint-daily.service $PWD/deploy/systemd/alphaprint-daily.timer ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now alphaprint-daily.timer
+systemctl --user list-timers alphaprint-daily.timer   # next run
+uv run alphaprint daily status                        # last run
 ```
+
+What the timer and script do:
+
+- **Catches up missed runs.** `Persistent=true` makes the timer run once when the laptop wakes or boots if 21:30 was missed. The script then works out which day to process:
+  - After 21:00 IST it processes today.
+  - Before 21:00 it processes the previous weekday.
+  - Holidays are skipped by `daily run` itself.
+  - The signals of any other missed day are caught up by the next run (step 4).
+- **Waits for the backfill.** The script skips the run while a `filings backfill` process is alive. A paper step taken without filings would lose that day's S1 and S2 signals for good.
+- **Caps memory.** The service is capped at 5 GB (`MemoryMax`, no swap).
+- **Logs.** Output is appended to `data/reports/daily/cron.log`, and the reports stay in `data/reports/daily/`.
+- **Needs you logged in.** The timer runs only while you are logged in, and the laptop must be awake at 21:30 or catch up later. `loginctl enable-linger` would let it run without a login.
+
+Cron (`CRON_TZ=Asia/Kolkata`, `30 21 * * 1-5 .../scripts/daily.sh`) works too, but it doesn't catch up runs missed while the laptop is asleep.
 
 ## Runs on snapshot copies
 

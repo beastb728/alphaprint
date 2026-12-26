@@ -1,0 +1,13 @@
+[Unit]
+Description=Alphaprint evening routine (collect, signals, paper step)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Desktop/projects/claude/market
+ExecStart=%h/Desktop/projects/claude/market/scripts/daily.sh
+MemoryMax=5G
+MemorySwapMax=0
+TimeoutStartSec=2h
+Nice=10
