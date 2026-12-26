@@ -33,6 +33,8 @@ def s5(store, params=None):
     ("CRISIL PPMLD AA", ("long", 2)),
     ("Withdrawn", None),
     (None, None),
+    ("CRISIL AAA+/Stable", None),  # off the scale: a source typo, not a crash
+    ("CARE D-", None),
 ])
 def test_parse_rating(text, parsed):
     assert parse_rating(text) == parsed

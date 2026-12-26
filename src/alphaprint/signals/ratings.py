@@ -28,12 +28,12 @@ def parse_rating(text: object) -> tuple[str, int] | None:
         s = _AGENCY.sub("", s).strip()
         s = _PREFIXES.sub("", s).strip()
     s = s.replace("−", "-").replace("–", "-")
-    m = _SHORT.match(s)
-    if m:
-        return "short", SHORT_SCALE.index(m.group(1) + (m.group(2) or ""))
-    m = _LONG.match(s)
-    if m:
-        return "long", LONG_SCALE.index(m.group(1) + (m.group(2) or ""))
+    # Grades off the scale (a typo such as 'AAA+' or 'D-' in a source) count as unknown.
+    for term, scale, pattern in (("short", SHORT_SCALE, _SHORT), ("long", LONG_SCALE, _LONG)):
+        m = pattern.match(s)
+        if m:
+            grade = m.group(1) + (m.group(2) or "")
+            return (term, scale.index(grade)) if grade in scale else None
     return None
 
 
