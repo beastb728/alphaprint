@@ -44,38 +44,33 @@ class LiquidityParams:
 
 @dataclass(frozen=True)
 class S1Params:
-    """Insider-commitment composite: open-market buys by promoters, directors and KMP."""
+    """Insider open-market buys in small, tradeable companies (see reports/Which insider buys
+    work.md: chosen on 2020-23, held on 2024-26)."""
 
-    categories: tuple[str, ...] = ("promoter", "promoter_group", "director", "kmp")
-    min_value_inr: float = 10 * LAKH  # summed qualifying buys in the stock that day
-    # Prior drawdown gate: 63-session return before the signal must be at or below this.
+    # Every insider category: directors, KMP and designated persons carried more edge than
+    # promoters, so none is left out.
+    categories: tuple[str, ...] = ("promoter", "promoter_group", "director", "kmp",
+                                   "designated_person", "immediate_relative", "other")
+    min_value_inr: float = 0.0  # summed qualifying buys that day; a size floor added nothing
+    # Skip buys after a steep fall: the old "after a fall" gate picked the losing half.
     lookback_sessions: int = 63
-    max_prior_return: float = -0.05
+    min_prior_return: float | None = -0.30
     require_price_history: bool = True
-    # Size gate when a market cap is known or can be estimated; None disables it.
-    max_market_cap_cr: float | None = 100_000.0
-    small_cap_max_cr: float = 20_000.0  # full size score at or below this
-    small_adv_inr: float = 5 * CRORE  # size proxy when market cap is unknown
-    # Bonuses.
-    first_buy_lookback_cal_days: int = 365  # no qualifying buy in this window -> "first buy"
-    cluster_window_cal_days: int = 30
-    cluster_min_insiders: int = 2
+    # Company size band, from mkt_market_cap (shares x last close).
+    min_market_cap_cr: float | None = 500.0
+    max_market_cap_cr: float | None = 2_000.0
+    require_market_cap: bool = True  # unknown size -> skip
+    estimate_market_cap: bool = False  # fall back to shares inferred from insider filings
+    min_median_value_inr: float = 1 * CRORE  # on top of the shared liquidity floor
     # Guard: no pledge creation (or insider pledge) visible in this window before the signal.
     pledge_lookback_cal_days: int = 90
     # Output.
-    hold_days: int = 40
+    hold_days: int = 60
     rearm_cal_days: int = 30  # at most one S1 entry per stock in this window
     warmup_cal_days: int = 120  # history scanned before the run start to apply rearm
-    # Strength weights (base + weights sum to 1.0).
-    base_strength: float = 0.3
-    w_drawdown: float = 0.15
-    full_drawdown: float = 0.30  # a 30% prior fall earns the full drawdown score
-    w_value: float = 0.15  # log10(value / min_value) / 2, capped at 1
-    w_first_buy: float = 0.10
-    w_cluster: float = 0.10
-    w_size: float = 0.10
-    w_value_tilt: float = 0.10  # proxy: distance below the 52-week high
-    value_tilt_full: float = 0.50  # 50% below the 52-week high earns the full value score
+    # Strength: directors/KMP/designated persons ranked above promoter-only buys.
+    base_strength: float = 0.7
+    w_non_promoter: float = 0.3
 
 
 @dataclass(frozen=True)

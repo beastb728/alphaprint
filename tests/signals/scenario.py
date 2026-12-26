@@ -10,6 +10,7 @@ from alphaprint.core.timeutil import ist
 from tests.signals.helpers import (
     ISIN2,
     SYM2,
+    add_mcap,
     add_prices,
     insider_buy,
     make_event,
@@ -68,7 +69,8 @@ def late_events():
 
 
 def build(store, with_late: bool = False) -> None:
-    add_prices(store, path((250, 100, 100), (70, 100, 80)))
+    add_prices(store, path((250, 100, 100), (70, 100, 80)), volume=200_000)
+    add_mcap(store, shares=100_000_000)  # about Rs800-1,000 crore: inside S1's band
     add_prices(store, zigzag(320, 100, 0.01), isin=ISIN2, symbol=SYM2)
     store.upsert_events(in_month_events())
     if with_late:

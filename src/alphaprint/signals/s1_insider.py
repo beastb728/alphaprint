@@ -1,14 +1,16 @@
-"""S1 insider-commitment composite (core long engine).
+"""S1 insider buys (core long engine).
 
-Open-market buys (`mode=market`, `txn_type=buy`) by promoters, the promoter group, directors or
-KMP, conditioned the way the Indian evidence says the drift is earned: after a prior fall, in
-smaller stocks, with real money (at least Rs10 lakh), extra credit for a first buy in a year and
-for several insiders buying together, no fresh pledge, and enough liquidity to trade.
+Open-market buys by any insider (promoters, directors, KMP, designated persons, relatives) in
+companies worth Rs500-2,000 crore that trade at least Rs1 crore a day, skipping stocks that fell
+more than 30% over the prior 63 sessions or have a fresh pledge. Held 60 trading days.
+
+Evidence (reports/Which insider buys work.md): against stocks of the same size and prior return,
+this rule earned +6.1% over 60 trading days in 2020-23, where it was chosen, and +2.9% in
+2024-26, which it was not fitted to. The old "buy after a fall" gate lost money in both periods.
 """
 
 from __future__ import annotations
 
-import math
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -24,7 +26,6 @@ from alphaprint.signals.base import (
     num,
 )
 from alphaprint.signals.features import (
-    high_ratio,
     liquidity,
     market_cap_cr,
     pledge_creations,
@@ -61,13 +62,12 @@ def _insiders(df: pd.DataFrame) -> set[str]:
 
 class S1InsiderComposite:
     code = "S1"
-    name = "Insider-commitment composite"
+    name = "Insider buys in small, tradeable companies"
 
     def run(self, ctx: RunContext) -> list[SignalOutput]:
         p = ctx.params.s1
         lp = ctx.params.liquidity
-        reach = max(p.first_buy_lookback_cal_days, p.cluster_window_cal_days,
-                    p.pledge_lookback_cal_days) + p.warmup_cal_days
+        reach = p.pledge_lookback_cal_days + p.warmup_cal_days
         insiders = ctx.events([EventType.INSIDER_TRADE], lookback_cal_days=reach)
         pledges = ctx.events([EventType.PLEDGE], lookback_cal_days=reach)
         buys = PitEvents(dedupe(qualifying_buys(insiders.df, p), INSIDER_DEDUPE_FIELDS),
@@ -91,13 +91,13 @@ class S1InsiderComposite:
             prev = last_by_key.get(key)
             if prev is not None and as_of - prev < timedelta(days=p.rearm_cal_days):
                 continue
-            out = self._evaluate(ctx, p, lp, key, as_of, group, buys, insiders, pledges)
+            out = self._evaluate(ctx, p, lp, key, as_of, group, insiders, pledges)
             if out is not None:
                 last_by_key[key] = out.as_of
                 kept.append(out)
         return in_run(ctx, kept)
 
-    def _evaluate(self, ctx, p: S1Params, lp, key, as_of, group, buys, insiders, pledges):
+    def _evaluate(self, ctx, p: S1Params, lp, key, as_of, group, insiders, pledges):
         value = _value(group)
         if value < p.min_value_inr:
             return None
@@ -106,54 +106,36 @@ class S1InsiderComposite:
 
         bars = ctx.bars(key, as_of)
         liq = liquidity(ctx, bars, lp, as_of)
-        if not liq.ok:
+        if not liq.ok or (liq.median_value_inr or 0.0) < p.min_median_value_inr:
             return None
         ret = trailing_return(bars, p.lookback_sessions)
         if ret is None:
             if p.require_price_history:
                 return None
-        elif ret > p.max_prior_return:
+        elif p.min_prior_return is not None and ret < p.min_prior_return:
             return None
 
-        mcap = market_cap_cr(insiders.visible(as_of, key=key), liq.last_raw_close)
-        if mcap is not None and p.max_market_cap_cr is not None and mcap > p.max_market_cap_cr:
+        mcap = ctx.market_cap_cr(key, as_of, liq.last_raw_close)
+        if mcap is None and p.estimate_market_cap:
+            mcap = market_cap_cr(insiders.visible(as_of, key=key), liq.last_raw_close)
+        if mcap is None:
+            if p.require_market_cap:
+                return None
+        elif ((p.min_market_cap_cr is not None and mcap < p.min_market_cap_cr)
+              or (p.max_market_cap_cr is not None and mcap > p.max_market_cap_cr)):
             return None
-
-        group_ids = set(group["event_id"])
-        prior = buys.visible(as_of, key=key,
-                             since=as_of - timedelta(days=p.first_buy_lookback_cal_days))
-        prior = prior[~prior["event_id"].isin(group_ids)]
-        first_buy = prior.empty
-        recent = buys.visible(as_of, key=key,
-                              since=as_of - timedelta(days=p.cluster_window_cal_days))
-        n_insiders = len(_insiders(recent) | _insiders(group))
-
-        dd_score = min(1.0, max(0.0, -(ret or 0.0)) / p.full_drawdown)
-        value_score = min(1.0, max(0.0, math.log10(value / p.min_value_inr)) / 2.0)
-        cluster_score = (0.0 if n_insiders < p.cluster_min_insiders
-                         else min(1.0, (n_insiders - 1) / 2.0))
-        if mcap is not None:
-            span = max(1.0, (p.max_market_cap_cr or p.small_cap_max_cr * 5) - p.small_cap_max_cr)
-            size_score = 1.0 if mcap <= p.small_cap_max_cr else max(
-                0.0, 1.0 - (mcap - p.small_cap_max_cr) / span)
-        else:
-            size_score = min(1.0, p.small_adv_inr / max(1.0, liq.median_value_inr or 1.0))
-        hr = high_ratio(bars)
-        tilt_score = min(1.0, max(0.0, 1.0 - hr) / p.value_tilt_full) if hr else 0.0
-        strength = (p.base_strength + p.w_drawdown * dd_score + p.w_value * value_score
-                    + p.w_first_buy * float(first_buy) + p.w_cluster * cluster_score
-                    + p.w_size * size_score + p.w_value_tilt * tilt_score)
 
         cats = sorted({norm((pl or {}).get("person_category")) for pl in group["payload"]})
+        non_promoter = any(c not in ("promoter", "promoter_group") for c in cats)
+        strength = p.base_strength + p.w_non_promoter * float(non_promoter)
+
         parts = [f"{'/'.join(cats)} market buy Rs{value / 1e7:.2f}cr",
-                 f"{n_insiders} insider(s) in {p.cluster_window_cal_days}d"]
+                 f"{len(_insiders(group))} insider(s)"]
         if ret is not None:
             parts.append(f"{p.lookback_sessions}-session return {ret:+.1%}")
-        if first_buy:
-            parts.append(f"first buy in {p.first_buy_lookback_cal_days}d")
         if mcap is not None:
             parts.append(f"mcap ~Rs{mcap:,.0f}cr")
-        used = pd.concat([group, recent]).drop_duplicates("event_id")
+        parts.append(f"median value Rs{(liq.median_value_inr or 0) / 1e7:.1f}cr/day")
         return make_output(code=self.code, kind=SignalKind.LONG_ENTRY, as_of=as_of,
-                           reason="; ".join(parts), key=key, ctx=ctx, used=used,
+                           reason="; ".join(parts), key=key, ctx=ctx, used=group,
                            strength=strength, hold_days=p.hold_days)
