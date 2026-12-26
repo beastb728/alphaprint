@@ -64,6 +64,14 @@ class S1Params:
     min_median_value_inr: float = 1 * CRORE  # on top of the shared liquidity floor
     # Guard: no pledge creation (or insider pledge) visible in this window before the signal.
     pledge_lookback_cal_days: int = 90
+    # Sell veto (reports/Insider selling as an exit signal.md): skip when a promoter or the
+    # promoter group sold in the window up to the buy, or any insider sold the same disclosure
+    # day. Open-market sells only; ESOP-related sells (seller got ESOP shares in the prior
+    # esop_lookback_cal_days) do not count.
+    sell_veto: bool = True
+    sell_veto_promoter_days: int = 30
+    sell_veto_same_day: bool = True
+    esop_lookback_cal_days: int = 365
     # Output.
     hold_days: int = 60
     rearm_cal_days: int = 30  # at most one S1 entry per stock in this window

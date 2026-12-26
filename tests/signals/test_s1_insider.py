@@ -264,3 +264,65 @@ def test_as_of_is_the_disclosure_not_the_trade_date(stock):
 def test_buy_public_after_the_run_is_not_used(stock):
     stock.upsert_events([insider_buy(ist(2024, 4, 1, 9, 0), event_date=date(2024, 3, 20))])
     assert s1(stock) == []
+
+
+# -- insider-sell veto -----------------------------------------------------------------------------
+def sell(public, category="promoter", person="Seller", mode="market"):
+    return insider_buy(public, txn="sell", mode=mode, category=category, person=person)
+
+
+def test_promoter_sell_in_prior_30_days_vetoes(stock):
+    stock.upsert_events([insider_buy(BUY_AT), sell(ist(2024, 3, 12, 18, 0))])
+    assert s1(stock) == []
+    assert len(s1(stock, {"s1": {"sell_veto": False}})) == 1
+
+
+def test_promoter_group_sell_vetoes(stock):
+    stock.upsert_events([insider_buy(BUY_AT),
+                         sell(ist(2024, 3, 1, 18, 0), category="promoter_group")])
+    assert s1(stock) == []
+
+
+def test_promoter_sell_older_than_30_days_does_not_veto(stock):
+    stock.upsert_events([insider_buy(BUY_AT), sell(ist(2024, 2, 15, 18, 0))])
+    assert len(s1(stock)) == 1
+
+
+def test_director_sell_earlier_does_not_veto(stock):
+    stock.upsert_events([insider_buy(BUY_AT), sell(ist(2024, 3, 12, 18, 0), category="director")])
+    assert len(s1(stock)) == 1
+
+
+def test_any_insider_sell_on_the_same_day_vetoes(stock):
+    stock.upsert_events([insider_buy(BUY_AT),
+                         sell(ist(2024, 3, 22, 12, 0), category="designated_person")])
+    assert s1(stock) == []
+    assert len(s1(stock, {"s1": {"sell_veto_same_day": False}})) == 1
+
+
+def test_sell_public_after_the_buy_is_not_seen(stock):
+    stock.upsert_events([insider_buy(BUY_AT), sell(ist(2024, 3, 22, 21, 0))])
+    assert len(s1(stock)) == 1
+
+
+def test_esop_mode_sell_does_not_veto(stock):
+    stock.upsert_events([insider_buy(BUY_AT), sell(ist(2024, 3, 12, 18, 0), mode="esop")])
+    assert len(s1(stock)) == 1
+
+
+def test_sell_of_recent_esop_shares_does_not_veto(stock):
+    stock.upsert_events([
+        insider_buy(BUY_AT),
+        insider_buy(ist(2023, 12, 1, 18, 0), mode="esop", person="Seller"),  # ESOP grant
+        sell(ist(2024, 3, 12, 18, 0), person="Seller"),
+    ])
+    assert len(s1(stock)) == 1
+
+
+def test_esop_grant_older_than_a_year_does_not_excuse_the_sell(stock):
+    stock.upsert_events([
+        insider_buy(BUY_AT),
+        insider_buy(ist(2022, 12, 1, 18, 0), mode="esop", person="Seller"),
+        sell(ist(2024, 3, 12, 18, 0), person="Seller"),
+    ])
+    assert s1(stock) == []
