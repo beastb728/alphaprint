@@ -1,0 +1,17 @@
+variant,group,cagr_full,cagr_2020_23,cagr_2024_26
+Final S1 (with sell veto),S1,23.0,33.2,10.7
+S1 before sell veto,S1,23.5,36.3,8.2
+Size ₹300-2000 Cr,Setting change,22.6,35.2,7.5
+Size ₹500-3000 Cr,Setting change,31.7,50.1,10.5
+Size ₹750-1500 Cr,Setting change,18.1,27.4,6.7
+Size ₹200-1000 Cr,Setting change,16.0,25.5,4.5
+Liquidity floor ₹50 L/day,Setting change,27.3,44.6,7.5
+Liquidity floor ₹2 Cr/day,Setting change,15.6,21.7,8.0
+Hold 40 days,Setting change,20.3,26.6,12.2
+Hold 80 days,Setting change,28.5,44.1,10.2
+Costs doubled,Setting change,19.3,32.0,4.2
+Size ₹2000-10000 Cr,Setting change,19.1,35.5,0.3
+Any size,Setting change,25.4,47.0,1.3
+Placebo draw 1,Placebo,7.1,18.3,-6.3
+Placebo draw 2,Placebo,7.8,22.5,-9.0
+Placebo draw 3,Placebo,12.0,26.9,-5.2

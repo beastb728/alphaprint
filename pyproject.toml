@@ -19,12 +19,18 @@ dependencies = [
     "scipy>=1.18.1",
     "matplotlib>=3.11.2",
     "pypdfium2>=5.16.0",
-    "streamlit>=1.69.0",
     "plotly>=7.3.0",
+    "starlette>=1.11.2",
+    "uvicorn>=0.58.0",
+    "markdown-it-py>=4.4.0",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=8",
+    "ruff>=0.6",
+]
 
 [project.scripts]
 alphaprint = "alphaprint.cli:app"

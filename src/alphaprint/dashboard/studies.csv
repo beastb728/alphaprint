@@ -1,0 +1,14 @@
+study,verdict,status,result_2024_26,report
+S1 insider buys (₹500–2000 Cr),Live: the core engine,live,+2.9% vs similar stocks over 60 days (t 3.5); backtest 10.7% a year,Which insider buys work.md
+S1 stress test and placebo,Passed,live,random lookalike stocks lost 5–9% a year,S1 stress test.md
+Insider selling,Used to block S1 buys,live,blocked buys trailed kept ones by about 10%,Insider selling as an exit signal.md
+S2 preferential allotments,Live but weak,weak,43 trades; median trade −0.2%,First full backtest.md
+S3–S6 warning signs,Live as blocks and exits,live,surveillance; rating defaults; pledges; SEBI orders,Warning signals event study.md
+Outside investor stakes (5%),No edge,none,+1.0% (t 1.8); −1.1% after costs,Outside investor stakes.md
+Auditor resignations,No edge,none,+4.8% (t 1.6); no consistent fall,Auditor resignations.md
+Buybacks and open offers,No edge,none,the jump happens overnight; −2.7% after (t −1.4),Buybacks and open offers.md
+Results surprise drift,Real but too small,none,best long rule +0.9% after costs (t 1.5),Results surprise drift.md
+Insider track records,No improvement,none,a good past record doesn't predict the next buy,Insider track records and rare buys.md
+Rare buys and clusters,No improvement,none,flips sign between 2021–23 and 2024–26,Insider track records and rare buys.md
+Crash brake,No improvement,none,best rule cut 2024–26 to 7.1% a year,Crash brake.md
+Stop-loss and shorter hold,No improvement,none,stops cut 2024–26 to 6–9% a year,Stop-loss and shorter hold.md

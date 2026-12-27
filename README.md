@@ -33,16 +33,17 @@ uv run alphaprint dashboard run      # opens http://127.0.0.1:8501 (this compute
 
 Or use **Alphaprint dashboard** in the app menu (`deploy/alphaprint-dashboard.desktop`, which runs `scripts/dashboard.sh`).
 
-Pages:
-- **Paper account:** value against Nifty, open positions, orders waiting for the next open, fills.
-- **Today's signals:** buys, exits and blocks from the latest evening run.
-- **Backtest 2020–26:** equity against Nifty and equal weight, drawdown, years, per-signal P&L.
-- **Signal research:** every study's verdict, plus the reports.
-- **Daily reports:** each evening's summary and run log.
+It's one dark web app, a small Starlette server plus a static page in `src/alphaprint/dashboard/`, with five pages:
 
-The dashboard only reads: stores are opened read-only. While the evening run writes, the page says so instead of failing.
+- **Paper account:** the account's value against Nifty; every stock held, with a plain-English reason for the buy; orders waiting for the next open; finished trades with profit, days held and why each was bought and sold; a log of every buy and sell.
+- **Today's signals:** the latest evening run's buy signals, sells and blocked stocks.
+- **Backtest:** 2020–26 growth against Nifty and equal weight, year by year, the "is it luck?" stress and placebo chart, and per-signal profit.
+- **Research:** every idea tested, its verdict, and the full reports.
+- **Evening reports:** each run's result and summary.
 
-The backtest page reads a saved snapshot. Refresh it after a new full run:
+**Read-only:** the stores are only ever opened read-only. While the evening run writes, the page says so instead of failing.
+
+**Backtest page:** it reads a saved snapshot. Refresh it after a new full run:
 
 ```bash
 uv run alphaprint dashboard snapshot --store data/research/full.duckdb --signals-run full1 --end 2026-12-24
@@ -69,7 +70,7 @@ src/alphaprint/
   engine/     market data and filings collectors
   signals/    signal definitions and registry
   backtest/   costs, tax, engine, metrics, event study, paper ledger
-  dashboard/  Streamlit dashboard (read-only) and backtest snapshot
+  dashboard/  local web dashboard (read-only) and backtest snapshot
   crypto/     crypto collectors, signals and backtest
 docs/         architecture, contracts and per-workstream notes
 reports/      research behind the signals
