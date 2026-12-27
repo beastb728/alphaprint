@@ -78,6 +78,8 @@ def _next_run() -> str:
 def _inr(x: float) -> str:
     if pd.isna(x):
         return "–"
+    if x < 0:
+        return "−" + _inr(-x)
     if abs(x) >= 1e7:
         return f"₹{x / 1e7:,.2f} Cr"
     if abs(x) >= 1e5:
@@ -194,38 +196,107 @@ def page_paper(cfg: DailyConfig) -> None:
     st.plotly_chart(_line_chart(curve, ["strategy", "nifty"], "Account value vs Nifty "
                                 "(same ₹10 L start)"), use_container_width=True)
 
-    st.subheader("Open positions")
+    money = st.column_config.NumberColumn(format="%,.0f")
+    price = st.column_config.NumberColumn(format="%.2f")
+    pct = st.column_config.NumberColumn(format="percent")
+    reason_col = st.column_config.TextColumn(width="large")
+
+    st.subheader("What we hold now")
     if p.positions.empty:
         st.write("No open positions.")
     else:
         pos = p.positions.copy()
-        pos["P&L"] = pos["last_price"] / pos["entry_price"] - 1
-        pos["weight"] = pos["market_value"] / last
-        st.dataframe(pos[["symbol", "signal_code", "entry_date", "entry_price", "last_price",
-                          "P&L", "market_value", "weight", "exit_due", "stale"]],
+        pos["Return"] = pos["last_price"] / pos["entry_price"] - 1
+        pos["Profit (₹)"] = pos["market_value"] - pos["cost_basis"]
+        pos["Share of account"] = pos["market_value"] / last
+        pos["Signal"] = pos["signal_code"].map(lambda c: f"{c} {data.SIGNAL_NAMES.get(c, '')}")
+        hold = pos.rename(columns={
+            "symbol": "Stock", "entry_date": "Bought on", "entry_price": "Buy price",
+            "last_price": "Latest price", "market_value": "Value (₹)", "exit_due": "Sell due",
+            "why_bought": "Why it was bought"})
+        st.dataframe(hold[["Stock", "Signal", "Bought on", "Buy price", "Latest price", "Return",
+                           "Profit (₹)", "Value (₹)", "Share of account", "Sell due",
+                           "Why it was bought"]],
                      hide_index=True, use_container_width=True,
-                     column_config={"P&L": st.column_config.NumberColumn(format="percent"),
-                                    "weight": st.column_config.NumberColumn(format="percent"),
-                                    "market_value": st.column_config.NumberColumn(
-                                        "value (₹)", format="%,.0f"),
-                                    "entry_price": st.column_config.NumberColumn(format="%.2f"),
-                                    "last_price": st.column_config.NumberColumn(format="%.2f")})
+                     column_config={"Buy price": price, "Latest price": price, "Return": pct,
+                                    "Profit (₹)": money, "Value (₹)": money,
+                                    "Share of account": pct, "Why it was bought": reason_col})
+        st.caption("Buy price includes slippage; profit is after buying charges, before tax. "
+                   "Each stock is sold on its sell-due date, or earlier if a warning sign "
+                   "appears.")
+        with st.expander("Why we bought each stock, in full"):
+            for r in pos.to_dict("records"):
+                st.markdown(f"**{r['symbol']}**, bought {r['entry_date']} at "
+                            f"₹{r['entry_price']:,.2f}: {r.get('why_bought') or 'not recorded'}")
+
+    st.subheader("Finished trades")
+    closed = p.closed
+    if closed.empty:
+        st.write("No trade has been closed yet. A trade closes when its stock is sold, "
+                 "usually about 60 trading days after buying.")
+    else:
+        won = int((closed["pnl"] > 0).sum())
+        t1, t2 = st.columns(2)
+        t3, t4 = st.columns(2)
+        t1.metric("Trades finished", len(closed))
+        t2.metric("Made money", f"{won} of {len(closed)}", _pct(won / len(closed), False),
+                  delta_color="off")
+        t3.metric("Total profit after charges", _inr(closed["pnl"].sum()))
+        t4.metric("Average return per trade", _pct(closed["return"].mean()))
+        closed = closed.assign(signal_code=closed["signal_code"].map(
+            lambda c: f"{c} {data.SIGNAL_NAMES.get(c, '')}"))
+        done = closed.rename(columns={
+            "symbol": "Stock", "signal_code": "Signal", "bought": "Bought on",
+            "buy_price": "Buy price", "sold": "Sold on", "sell_price": "Sell price",
+            "quantity": "Shares", "invested": "Paid (₹)", "proceeds": "Got back (₹)",
+            "pnl": "Profit (₹)", "return": "Return", "days_held": "Days held",
+            "why_sold": "Why it was sold", "why_bought": "Why it was bought"})
+        st.dataframe(done[["Stock", "Signal", "Bought on", "Buy price", "Sold on", "Sell price",
+                           "Shares", "Paid (₹)", "Got back (₹)", "Profit (₹)", "Return",
+                           "Days held", "Why it was sold", "Why it was bought"]],
+                     hide_index=True, use_container_width=True,
+                     column_config={"Buy price": price, "Sell price": price,
+                                    "Shares": st.column_config.NumberColumn(format="%,.0f"),
+                                    "Paid (₹)": money, "Got back (₹)": money,
+                                    "Profit (₹)": money, "Return": pct,
+                                    "Why it was sold": reason_col,
+                                    "Why it was bought": reason_col})
+        st.caption("Profit is after brokerage, taxes on the trade (STT, stamp duty, GST) and "
+                   "slippage, before capital-gains tax and dividends. Days held are calendar "
+                   "days.")
+        with st.expander("Why each trade was bought and sold, in full"):
+            for r in closed.to_dict("records"):
+                st.markdown(f"**{r['symbol']}** ({_pct(r['return'])}, {_inr(r['pnl'])}): bought "
+                            f"{r['bought']} at ₹{r['buy_price']:,.2f}, sold {r['sold']} at "
+                            f"₹{r['sell_price']:,.2f}.  \n"
+                            f"*Bought because:* {r['why_bought'] or 'not recorded'}  \n"
+                            f"*Sold because:* {r['why_sold']}")
 
     st.subheader("Waiting for the next open")
     if p.pending.empty:
         st.write("Nothing queued.")
     else:
-        st.dataframe(p.pending[["kind", "symbol", "signal_code", "fill_date", "reason"]],
-                     hide_index=True, use_container_width=True)
+        q = p.pending.rename(columns={"kind": "Order", "symbol": "Stock", "signal_code": "Signal",
+                                      "fill_date": "Fills on", "reason": "Why"})
+        q["Order"] = q["Order"].map({"entry": "buy", "exit": "sell"}).fillna(q["Order"])
+        st.dataframe(q[["Order", "Stock", "Signal", "Fills on", "Why"]], hide_index=True,
+                     use_container_width=True, column_config={"Why": reason_col})
 
-    st.subheader("Recent fills")
+    st.subheader("Every buy and sell (log)")
     if p.fills.empty:
         st.write("No fills yet.")
     else:
-        st.dataframe(p.fills[["trade_date", "side", "symbol", "quantity", "price", "value",
-                              "reason"]].head(30), hide_index=True, use_container_width=True,
-                     column_config={"value": st.column_config.NumberColumn(format="%,.0f"),
-                                    "price": st.column_config.NumberColumn(format="%.2f")})
+        log = p.fills.copy()
+        log["reason"] = log["reason"].map({"entry": "new buy", "hold_days": "time limit",
+                                           "veto": "warning sign", "throttle": "trimmed"}
+                                          ).fillna(log["reason"])
+        log = log.rename(columns={"trade_date": "Date", "side": "Side", "symbol": "Stock",
+                                  "quantity": "Shares", "price": "Price", "value": "Value (₹)",
+                                  "costs": "Charges (₹)", "reason": "Reason"})
+        st.dataframe(log[["Date", "Side", "Stock", "Shares", "Price", "Value (₹)",
+                          "Charges (₹)", "Reason"]], hide_index=True, use_container_width=True,
+                     column_config={"Price": price, "Value (₹)": money, "Charges (₹)": money,
+                                    "Shares": st.column_config.NumberColumn(format="%,.0f")})
 
 
 def page_signals(cfg: DailyConfig) -> None:
