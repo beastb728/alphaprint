@@ -40,7 +40,8 @@ host sees the core Fetcher's pace (NSE 3 s, BSE 2 s, SEBI 2 s, CRISIL 2 s).
 `daily` is meant for the evening (after ~21:00 IST) and again before the open; it re-fetches the
 last 7 days of NSE lists, the last 2 days of BSE announcements, this month of CRISIL, the SEBI RSS
 feed and SEBI listing pages until it reaches orders it already has, then up to 300 attachments
-per PDF purpose. Windows that end in the last 1–3 days stay `partial` and are fetched again.
+per PDF purpose. Windows that end in the last 1–3 days stay `partial` and are fetched again. The
+attachment step also works through the old 2020+ backlog (see Coverage by year).
 
 ## Endpoints
 
@@ -170,9 +171,18 @@ on the remaining ~28,000 queued attachments, almost all preferential candidates.
 systemd-oomd killed it, together with the Claude app's scope, because memory pressure on
 `user@1000.service` stayed above 50% for 20 s. Run 8 died at once on its own 2 GB cap: pdfplumber
 kept every page of a 27 MB preferential filing in memory (~2.2 GB). With pages closed after
-parsing, run 9 (`filings_backfill_9.log`, from 23:56 IST) carries on from the queue at ~0.85 GB,
-about 16 h at BSE's pace. While a backfill runs, `alphaprint daily run`
-and the 21:30 timer skip filings (they check `pgrep -f "filings backfill"`).
+parsing, run 9 (`filings_backfill_9.log`, 23:56–01:33 IST, stopped by a shutdown) handled 2,558
+attachments at ~0.85 GB, and run 10 (`filings_backfill_10.log`, 09:35–10:06 IST on 27 Dec)
+another 960 (800 candidates, 160 preferential filings). Run 10 was then stopped at a batch boundary and is not restarted: the laptop is
+shut down often, and while a backfill holds the store the evening paper-trading run skips (the
+21:30 timer and `alphaprint daily run` check `pgrep -f "filings backfill"`).
+
+**The attachment backlog is drained by the daily routine.** At the stop, 24,426 attachments were
+still queued: 24,402 preferential candidates and 24 preferential filings found by the last batch.
+`engine filings daily` parses up to 300 per purpose each evening (`--pdf-limit`). Allotment-type
+filings go first, newest first within each tier. New filings add roughly 10 candidates a day, so
+the old queue takes about 85 weekday runs (into April 2027) and adds 10–15 minutes to each run.
+Run `engine filings pdfs` by hand to go faster when the store is free.
 
 Memory, for long runs:
 
@@ -197,8 +207,8 @@ systemd-run --user --scope --unit=alphaprint-filings-backfill-$(date +%m%d%H%M) 
 ```
 
 Coverage after the clean reparse (2026-12-26 22:25 IST), events by `first_public_at` year (IST),
-with the share that carries an ISIN. Preferential allotments will grow a little as run 9 parses
-the remaining candidate attachments.
+with the share that carries an ISIN. Preferential allotments grow as the daily routine works through the
+remaining candidate attachments (13,478 after run 10).
 
 | Source / type | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total | ISIN |
 |---|---|---|---|---|---|---|---|---|---|
