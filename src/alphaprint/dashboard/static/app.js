@@ -62,16 +62,193 @@ const line = (rows, key, name, color, width = 2) => ({
 const legend = (items) => el('p', { class: 'legend' }, items.map(([name, color, box]) =>
   el('span', {}, el('i', { class: box ? 'box' : '', style: `background:${color}` }), name)));
 
+// ---------- visual pieces ----------
+const SVGNS = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs = {}) => {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, v);
+  return n;
+};
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const drawnOnce = new Set();  // the draw-in plays once per chart per visit
+
+/* Hero line chart in SVG: the main series glows and draws itself in; the crosshair shows values.
+   series: [{key, name, color, width, main}] over rows [{date, ...}] */
+function heroChart(node, rows, series, opts = {}) {
+  const id = opts.id || 'hero';
+  const render = () => {
+    const W = node.clientWidth || 800, H = node.clientHeight || 360;
+    const m = { t: 14, r: opts.endLabels ? 96 : 16, b: 28, l: 64 };
+    const xs = rows.map((r) => new Date(String(r.date).slice(0, 10) + 'T00:00:00').getTime());
+    const vals = rows.flatMap((r) => series.map((s) => r[s.key])).filter((v) => v != null && v > 0);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const pad = (hi - lo) * 0.08 || hi * 0.02; lo -= pad; hi += pad;
+    const tf = opts.log ? Math.log : (v) => v;
+    const X = (t) => m.l + (t - xs[0]) / ((xs[xs.length - 1] - xs[0]) || 1) * (W - m.l - m.r);
+    const Y = (v) => H - m.b - (tf(v) - tf(lo)) / ((tf(hi) - tf(lo)) || 1) * (H - m.t - m.b);
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': opts.label || 'Line chart' });
+    const defs = sv('defs');
+    const glow = sv('filter', { id: `${id}-glow`, x: '-20%', y: '-20%', width: '140%', height: '140%' });
+    glow.append(sv('feGaussianBlur', { stdDeviation: '6', result: 'b' }));
+    const merge = sv('feMerge'); merge.append(sv('feMergeNode', { in: 'b' }), sv('feMergeNode', { in: 'SourceGraphic' }));
+    glow.append(merge);
+    const main = series.find((s) => s.main) || series[0];
+    const grad = sv('linearGradient', { id: `${id}-fill`, x1: 0, y1: 0, x2: 0, y2: 1 });
+    grad.append(sv('stop', { offset: '0%', 'stop-color': main.color, 'stop-opacity': '0.28' }),
+                sv('stop', { offset: '100%', 'stop-color': main.color, 'stop-opacity': '0' }));
+    defs.append(glow, grad); svg.append(defs);
+    // grid and ticks
+    const ticks = opts.yTicks ? opts.yTicks.filter((t) => t >= lo && t <= hi) : niceTicks(lo, hi, 5);
+    for (const t of ticks) {
+      svg.append(sv('line', { class: 'gridl', x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }));
+      const tx = sv('text', { class: 'tick', x: m.l - 10, y: Y(t) + 4, 'text-anchor': 'end' });
+      tx.textContent = opts.yFmt ? opts.yFmt(t) : inr(t); svg.append(tx);
+    }
+    const spanDays = (xs[xs.length - 1] - xs[0]) / 864e5;
+    const xt = xTicks(xs[0], xs[xs.length - 1], Math.max(3, Math.floor((W - m.l - m.r) / 110)));
+    for (const t of xt) {
+      const tx = sv('text', { class: 'tick', x: X(t), y: H - 6, 'text-anchor': 'middle' });
+      tx.textContent = new Date(t).toLocaleDateString('en-IN', spanDays > 500 ? { year: 'numeric' } : { day: 'numeric', month: 'short' });
+      svg.append(tx);
+    }
+    // area under the main line, then lines (others first so main sits on top)
+    const pts = (key) => rows.map((r, i) => r[key] == null ? null : [X(xs[i]), Y(r[key])]).filter(Boolean);
+    const d = (p) => p.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('');
+    const mp = pts(main.key);
+    const animate = !drawnOnce.has(id) && !reduceMotion();
+    node.classList.toggle('animate', animate);
+    if (mp.length) svg.append(sv('path', { class: 'fade', d: `${d(mp)}L${mp[mp.length - 1][0]},${H - m.b}L${mp[0][0]},${H - m.b}Z`, fill: `url(#${id}-fill)` }));
+    for (const s of [...series].sort((a, b) => (a.main ? 1 : 0) - (b.main ? 1 : 0))) {
+      const p = pts(s.key); if (!p.length) continue;
+      svg.append(sv('path', { class: 'ser draw', d: d(p), stroke: s.color, 'stroke-width': s.width || 2, pathLength: 1,
+        filter: s.main ? `url(#${id}-glow)` : null, opacity: s.main ? 1 : 0.85 }));
+      if (opts.endLabels) {
+        const last = p[p.length - 1], v = rows[rows.length - 1][s.key];
+        const lab = sv('text', { class: 'endlabel fade', x: last[0] + 8, y: last[1] + 4, fill: s.color });
+        lab.textContent = opts.endFmt ? opts.endFmt(v, s) : inr(v); svg.append(lab);
+      }
+    }
+    if (mp.length) svg.append(sv('circle', { class: 'fade', cx: mp[mp.length - 1][0], cy: mp[mp.length - 1][1], r: 4.5, fill: main.color, filter: `url(#${id}-glow)` }));
+    // crosshair
+    const cross = sv('line', { class: 'cross', y1: m.t, y2: H - m.b, opacity: 0 });
+    const dots = series.map((s) => sv('circle', { r: 4, fill: s.color, stroke: '#070b16', 'stroke-width': 2, opacity: 0 }));
+    svg.append(cross, ...dots);
+    const hit = sv('rect', { x: m.l, y: m.t, width: Math.max(0, W - m.l - m.r), height: Math.max(0, H - m.t - m.b), fill: 'transparent' });
+    svg.append(hit);
+    const tip = el('div', { class: 'tip', hidden: true });
+    hit.addEventListener('pointermove', (ev) => {
+      const box = svg.getBoundingClientRect();
+      const x = (ev.clientX - box.left) / box.width * W;
+      let i = 0, best = Infinity;
+      xs.forEach((t, k) => { const dd = Math.abs(X(t) - x); if (dd < best) { best = dd; i = k; } });
+      const cx = X(xs[i]);
+      cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('opacity', 1);
+      series.forEach((s, k) => { const v = rows[i][s.key]; if (v == null) return; dots[k].setAttribute('cx', cx); dots[k].setAttribute('cy', Y(v)); dots[k].setAttribute('opacity', 1); });
+      tip.replaceChildren(el('div', { class: 't', text: fmtDate(rows[i].date) }),
+        ...series.map((s) => el('div', {}, el('i', { style: `background:${s.color}` }), `${s.name}: ${rows[i][s.key] == null ? '–' : (opts.tipFmt ? opts.tipFmt(rows[i][s.key]) : inr(rows[i][s.key]))}`)));
+      tip.hidden = false;
+      const left = cx / W * box.width;
+      tip.style.left = `${Math.min(Math.max(left + 14, 0), box.width - tip.offsetWidth - 4)}px`;
+      tip.style.top = '6px';
+    });
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('opacity', 0); dots.forEach((c) => c.setAttribute('opacity', 0)); });
+    node.replaceChildren(svg, tip);
+    if (animate) setTimeout(() => drawnOnce.add(id), 2200);
+  };
+  render();
+  if (!node._ro) { node._ro = new ResizeObserver(() => { drawnOnce.add(id); render(); }); node._ro.observe(node); }
+}
+function niceTicks(lo, hi, n) {
+  const step0 = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= step0) || mag * 10;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
+  return out;
+}
+function xTicks(t0, t1, n) {
+  const days = (t1 - t0) / 864e5, out = [];
+  if (days > 500) {
+    for (let y = new Date(t0).getFullYear() + 1; y <= new Date(t1).getFullYear(); y++) out.push(new Date(`${y}-01-01T00:00:00`).getTime());
+    return out;
+  }
+  const step = (t1 - t0) / n;
+  for (let k = 0; k <= n; k++) out.push(t0 + k * step);
+  return out;
+}
+
+/* Count a number up once, on first show. */
+function countUp(node, value, fmt, key) {
+  if (reduceMotion() || drawnOnce.has(`count-${key}`)) { node.textContent = fmt(value); return; }
+  drawnOnce.add(`count-${key}`);
+  const t0 = performance.now(), dur = 1100, from = value * 0.9;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - (1 - k) ** 3;
+    node.textContent = fmt(from + (value - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const inrFull = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`;
+
+/* Small line of a holding's closes since it was bought. */
+function sparkline(values, up) {
+  const s = sv('svg', { class: 'spark', viewBox: '0 0 124 40', role: 'img', 'aria-label': 'Price since it was bought' });
+  if (!values || values.length < 2) return s;
+  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+  const p = values.map((v, i) => [2 + i / (values.length - 1) * 118, 36 - (v - lo) / span * 32]);
+  const col = up ? C.gain : C.loss;
+  const base = 36 - (values[0] - lo) / span * 32;
+  s.append(sv('line', { x1: 2, x2: 120, y1: base, y2: base, stroke: 'rgba(236,230,214,0.15)', 'stroke-dasharray': '2 3' }));
+  s.append(sv('polyline', { points: p.map((q) => q.map((n) => n.toFixed(1)).join(',')).join(' '), fill: 'none', stroke: col, 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  const e = p[p.length - 1]; s.append(sv('circle', { cx: e[0], cy: e[1], r: 2.6, fill: col }));
+  return s;
+}
+
+/* Scrolling strip; the content is doubled so the loop is seamless. */
+function ticker(items) {
+  if (!items.length) return null;
+  const one = items.map(([sym, text, cls]) => el('span', {}, el('b', { text: sym }), el('em', { class: cls || '', text })));
+  const two = items.map(([sym, text, cls]) => el('span', { 'aria-hidden': 'true' }, el('b', { text: sym }), el('em', { class: cls || '', text })));
+  return el('div', { class: 'ticker', role: 'marquee', 'aria-label': 'Holdings and today\'s signals' }, el('div', { class: 'track' }, one, two));
+}
+
+/* Treemap of holdings: tile size = money in it, colour = return (diverging, grey at zero). */
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => `rgb(${hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t)).join(',')})`;
+function heatColor(ret, lim) {
+  const t = Math.max(-1, Math.min(1, (ret || 0) / lim));
+  return t >= 0 ? mix('#3a4256', '#56d39b', t) : mix('#3a4256', '#ff7a6b', -t);
+}
+function heatmap(node, rows) {
+  if (!rows.length) { node.replaceChildren(el('p', { class: 'fine', text: 'Nothing held yet.' })); return; }
+  const lim = Math.max(0.1, ...rows.map((r) => Math.abs(r.ret || 0)));
+  const total = rows.reduce((a, r) => a + (r.market_value || 0), 0);
+  const ROOT = 'All holdings';
+  Plotly.react(node, [{
+    type: 'treemap', branchvalues: 'total', maxdepth: 2,
+    labels: [ROOT, ...rows.map((r) => r.symbol)], parents: ['', ...rows.map(() => ROOT)],
+    values: [total, ...rows.map((r) => r.market_value)],
+    marker: { colors: ['rgba(0,0,0,0)', ...rows.map((r) => heatColor(r.ret, lim))],
+      line: { color: ['rgba(0,0,0,0)', ...rows.map(() => '#070b16')], width: [0, ...rows.map(() => 3)] },
+      pad: { t: 0, l: 0, r: 0, b: 0 } },
+    text: ['', ...rows.map((r) => pct(r.ret))],
+    texttemplate: ['', ...rows.map(() => '<b>%{label}</b><br>%{text}')], textposition: 'middle center',
+    textfont: { family: 'Ubuntu, sans-serif', color: '#ece6d6', size: 13 },
+    hovertemplate: ['', ...rows.map(() => '<b>%{label}</b><br>%{text}<br>value ₹%{value:,.0f}<extra></extra>')],
+    tiling: { pad: 2 }, pathbar: { visible: false },
+  }], { paper_bgcolor: 'rgba(0,0,0,0)', margin: { l: 0, r: 0, t: 0, b: 0 }, hoverlabel: { bgcolor: '#141d33', bordercolor: '#1d2740', font: { color: '#ece6d6' } } },
+  { displayModeBar: false, responsive: true });
+}
+
 // ---------- status line ----------
 async function loadStatus() {
   const node = document.getElementById('runline');
   try {
     const s = await getJSON('/api/status');
-    node.replaceChildren();
+    node.replaceChildren(el('span', { class: 'pulse', 'aria-hidden': 'true' }));
     if (s.last_run) {
       const lr = s.last_run;
       const state = lr.holiday ? 'not a trading day' : lr.failed.length ? `had a problem (${lr.failed.join(', ')})` : 'ran fine';
-      node.append('Last evening run ', el('b', { text: fmtDate(lr.day) }), `: ${state}. `);
+      node.append('Last evening run ', el('b', { text: fmtDate(lr.day) }), `, ${state}. `);
     }
     if (s.next_run) {
       const m = s.next_run.match(/(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})/);
@@ -83,57 +260,85 @@ async function loadStatus() {
 
 // ---------- paper account ----------
 async function pageOverview(root) {
-  let d;
-  try { d = await getJSON('/api/paper'); } catch (e) { return root.replaceChildren(failNotice('the paper account', e)); }
+  let d, sig;
+  try { [d, sig] = await Promise.all([getJSON('/api/paper'), getJSON('/api/signals').catch(() => ({ rows: [] }))]); }
+  catch (e) { return root.replaceChildren(failNotice('the paper account', e)); }
   if (d.busy) return root.replaceChildren(busyNotice());
   if (!d.started) {
     return root.replaceChildren(el('div', { class: 'empty' },
+      el('p', { class: 'fine', text: 'Paper account' }),
       el('h1', { class: 'lead', text: 'Paper trading starts with the next evening run.' }),
       el('p', { text: 'Each weekday at 9:30 pm, Alphaprint reads the day\'s insider filings and prices, decides what to buy or sell, and fills those orders at the next morning\'s real opening price. Nothing is sent to a broker.' }),
       el('p', { text: 'After the first run, this page shows:' }),
       el('ol', {}, el('li', { text: 'the account against Nifty, starting from ₹10 lakh' }),
-        el('li', { text: 'every stock held, and why it was bought' }),
+        el('li', { text: 'every stock held, why it was bought, and how it has moved since' }),
         el('li', { text: 'finished trades with their profit or loss, and why they were sold' }),
         el('li', { text: 'orders waiting for the next open' }))));
   }
   const s = d.summary;
   const beat = s.nifty_since_start == null ? null : s.since_start - s.nifty_since_start;
-  const lead = el('h1', { class: 'lead' }, 'The paper account is worth ', el('strong', { text: inr(s.equity) }),
-    ', ', el('strong', { class: tone(s.since_start), text: pct(s.since_start) }), ' since it started',
-    s.nifty_since_start == null ? '.' : [', against ', el('strong', { class: tone(s.nifty_since_start), text: pct(s.nifty_since_start) }), ' for Nifty.']);
-  const chart = el('div', { class: 'chart tall', role: 'img', 'aria-label': 'Paper account value against Nifty 50 since the start' });
+  const figure = el('p', { class: 'figure', text: inrFull(s.equity) });
+  const hero = el('div', { class: 'hchart' });
+  const buys = (sig.rows || []).filter((r) => r.kind === 'long_entry');
+  const tick = ticker([
+    ...buys.map((r) => [r.symbol, 'insider buy today', 'up']),
+    ...d.positions.map((r) => [r.symbol, pct(r.ret), tone(r.ret)]),
+  ]);
+  const heat = el('div', { class: 'heat', role: 'img', 'aria-label': 'Holdings sized by value and coloured by return' });
+  const queue = d.pending.length ? el('ul', { class: 'mini' }, d.pending.map((r) => el('li', {},
+    el('span', { class: 'sym', text: r.symbol }), el('span', { class: `side ${r.kind === 'exit' ? 'sell' : 'buy'}`, text: r.kind === 'exit' ? 'sell' : 'buy' }),
+    el('span', { class: 'what', text: r.reason || '' }))))
+    : el('p', { class: 'fine', text: 'Nothing queued for tomorrow\'s open.' });
+
   root.replaceChildren(
-    el('div', { class: 'hero' }, lead,
-      el('p', { class: 'meta', text: `Started ${fmtDate(s.started_on)} with ₹10 lakh · prices through ${fmtDate(s.prices_through)} · ${pct(s.day_change)} on the last day` }),
-      legend([[NAMES.equity, C.strategy], [`${NAMES.nifty}, same ₹10 lakh start`, C.nifty]]), chart),
-    el('dl', { class: 'strip' },
+    el('div', { class: 'hero' },
+      el('p', { class: 'kicker', text: `Paper account, started ${fmtDate(s.started_on)} with ₹10 lakh` }),
+      figure,
+      el('p', { class: 'say' }, el('strong', { class: tone(s.since_start), text: pct(s.since_start) }), ' since it started',
+        s.nifty_since_start == null ? '.' : [', while Nifty moved ', el('strong', { class: tone(s.nifty_since_start), text: pct(s.nifty_since_start) }), '.'],
+        ' ', el('strong', { class: tone(s.day_change), text: pct(s.day_change) }), ' on the last day.'),
+      el('p', { class: 'meta', text: `Prices through ${fmtDate(s.prices_through)}. Data only, not advice.` }),
+      hero),
+    tick,
+    el('div', { class: 'duo' },
+      el('section', { class: 'glass', 'aria-labelledby': 'h-heat' },
+        el('div', { class: 'panel-head' }, el('h2', { id: 'h-heat', text: 'Holdings at a glance' }), el('span', { class: 'fine', text: 'Size is money in it, colour is return' })),
+        heat),
+      el('section', { class: 'glass', 'aria-labelledby': 'h-q' },
+        el('div', { class: 'panel-head' }, el('h2', { id: 'h-q', text: 'Next open' }), el('span', { class: 'fine', text: `${d.pending.length} queued` })),
+        queue)),
+    el('dl', { class: 'figs glass' },
       el('div', {}, el('dt', { text: 'Ahead of Nifty' }), el('dd', { class: tone(beat), text: beat == null ? '–' : pct(beat) })),
-      el('div', {}, el('dt', { text: 'Stocks held' }), el('dd', { text: s.positions }, el('small', { text: 'of 20 max' }))),
+      el('div', {}, el('dt', { text: 'Stocks held' }), el('dd', { text: s.positions }, el('small', { text: 'of 20' }))),
       el('div', {}, el('dt', { text: 'Cash' }), el('dd', { text: inr(s.cash) }, el('small', { text: pct(s.cash / s.equity, 0, false) }))),
       el('div', {}, el('dt', { text: 'Charges so far' }), el('dd', { text: inr(s.costs) })),
       el('div', {}, el('dt', { text: 'Tax so far' }), el('dd', { text: inr(s.tax) }))),
-    holdingsBlock(d.positions),
-    pendingBlock(d.pending),
+    holdingsBlock(d.positions, d.sparks || {}),
     closedBlock(d.closed, d.closed_summary),
     logBlock(d.fills));
-  plot(chart, [line(d.curve, 'nifty', NAMES.nifty, C.nifty, 1.6), line(d.curve, 'equity', NAMES.equity, C.strategy, 2.6)],
-    baseLayout({ yaxis: { gridcolor: C.grid, zeroline: false, tickformat: ',.0f', tickprefix: '₹' } }));
+
+  countUp(figure, s.equity, inrFull, 'paper');
+  heroChart(hero, d.curve, [
+    { key: 'nifty', name: 'Nifty 50 (same ₹10 L start)', color: C.nifty, width: 1.6 },
+    { key: 'equity', name: 'Paper account', color: C.strategy, width: 2.8, main: true },
+  ], { id: 'paper', label: 'Paper account value against Nifty 50 since the start', endLabels: true,
+       endFmt: (v, ser) => `${ser.main ? 'Account' : 'Nifty'} ${inr(v)}` });
+  heatmap(heat, d.positions);
 }
 
-function holdingsBlock(rows) {
+function holdingsBlock(rows, sparks = {}) {
   const block = el('section', { class: 'block', 'aria-labelledby': 'h-hold' },
     el('div', { class: 'block-head' }, el('h2', { id: 'h-hold', text: 'What it holds now' }),
       el('span', { class: 'fine', text: 'Profit is after buying charges, before tax' })));
   if (!rows.length) return block.append(el('p', { class: 'sub', text: 'Nothing held right now. New buys appear here the evening after they fill.' })), block;
-  const maxAbs = Math.max(0.05, ...rows.map((r) => Math.abs(r.ret || 0)));
   block.append(el('ul', { class: 'ledger' }, rows.map((r) => el('li', {},
     el('div', {}, el('div', { class: 'sym', text: r.symbol }), el('span', { class: 'tag', text: r.signal_name || r.signal_code })),
+    sparkline(sparks[r.symbol], (r.ret || 0) >= 0),
     el('div', { class: 'why' }, r.why_bought || 'Reason not recorded.',
       el('div', { class: 'facts', text: `Bought ${fmtDate(r.entry_date)} at ${px(r.entry_price)} · now ${px(r.last_price)} · ${pct(r.weight, 1, false)} of the account · sells by ${fmtDate(r.exit_due)}` })),
     el('div', { class: 'num' },
       el('div', { class: `big ${tone(r.ret)}`, text: pct(r.ret) }),
-      el('div', { class: 'small', text: `${inr(r.pnl, { signed: true })} on ${inr(r.market_value)}` }),
-      el('div', { class: 'bar', 'aria-hidden': 'true' }, el('span', { style: `width:${Math.min(100, Math.abs(r.ret || 0) / maxAbs * 100)}%;background:${(r.ret || 0) >= 0 ? C.gain : C.loss}` })))))));
+      el('div', { class: 'small', text: `${inr(r.pnl, { signed: true })} on ${inr(r.market_value)}` }))))));
   return block;
 }
 
@@ -156,7 +361,7 @@ function closedBlock(rows, sum) {
     el('div', { class: 'block-head' }, el('h2', { id: 'h-closed', text: 'Finished trades' }),
       el('span', { class: 'fine', text: 'After charges and slippage, before capital-gains tax' })));
   if (!rows.length) return block.append(el('p', { class: 'sub', text: 'No trade has finished yet. A trade finishes when its stock is sold, usually about 60 trading days after buying, or sooner if a warning sign appears.' })), block;
-  block.append(el('dl', { class: 'strip' },
+  block.append(el('dl', { class: 'figs glass' },
     el('div', {}, el('dt', { text: 'Trades finished' }), el('dd', { text: sum.n })),
     el('div', {}, el('dt', { text: 'Made money' }), el('dd', { text: `${sum.won} of ${sum.n}` }, el('small', { text: pct(sum.won / sum.n, 0, false) }))),
     el('div', {}, el('dt', { text: 'Total profit' }), el('dd', { class: tone(sum.pnl), text: inr(sum.pnl, { signed: true }) })),
@@ -209,7 +414,7 @@ async function pageSignals(root) {
     el('p', { text: 'The first evening run writes them. This page then lists the day\'s insider buys, any stocks to sell, and stocks blocked from buying.' })));
   const by = (k) => d.rows.filter((r) => r.kind === k);
   const buys = by('long_entry'), exits = by('exit'), vetoes = by('veto');
-  const list = (rows, title, sub) => rows.length ? el('section', { class: 'block' },
+  const list = (rows, title, sub) => rows.length ? el('section', { class: 'block glass' },
     el('div', { class: 'block-head' }, el('h2', { text: title }), el('span', { class: 'fine', text: sub })),
     el('ul', { class: 'ledger' }, rows.map((r) => el('li', {},
       el('div', {}, el('div', { class: 'sym', text: r.symbol || 'Whole market' }), el('span', { class: 'tag', text: r.signal_name || r.signal_code })),
@@ -221,7 +426,7 @@ async function pageSignals(root) {
       el('p', { class: 'meta', text: 'Buys fill at the next morning\'s open if there is room in the account. Blocked stocks can\'t be bought until the block ends.' })),
     list(buys, 'Buy signals', 'Insiders bought with their own money'),
     list(exits, 'Sell signals', 'Held stocks are sold at the next open'),
-    vetoes.length ? el('section', { class: 'block' }, el('details', {},
+    vetoes.length ? el('section', { class: 'block glass' }, el('details', {},
       el('summary', { class: 'fine', text: `Blocked stocks (${vetoes.length})` }),
       el('ul', { class: 'ledger' }, vetoes.map((r) => el('li', {},
         el('div', {}, el('div', { class: 'sym', text: r.symbol || 'Whole market' }), el('span', { class: 'tag', text: r.signal_name || r.signal_code })),
@@ -236,29 +441,31 @@ async function pageBacktest(root) {
   catch (e) { return root.replaceChildren(failNotice('the backtest', e)); }
   if (!d.available) return root.replaceChildren(el('p', { class: 'notice', text: 'No backtest snapshot yet. Run: uv run alphaprint dashboard snapshot --store data/research/full.duckdb --signals-run full1' }));
   const m = d.metrics;
-  const growth = el('div', { class: 'chart tall', role: 'img', 'aria-label': 'Growth of 10 lakh rupees, 2020 to 2026, against Nifty and an equal-weight basket' });
-  const years = el('div', { class: 'chart short', role: 'img', 'aria-label': 'Return in each calendar year' });
+  const growth = el('div', { class: 'hchart' });
+  const figure = el('p', { class: 'figure', text: pct(m.cagr, 1, false) });
+  const years = el('div', { class: 'chart', role: 'img', 'aria-label': 'Return in each calendar year' });
   const luck = el('div', { class: 'chart', role: 'img', 'aria-label': 'Return a year in 2024 to 2026 under other settings and in placebo runs' });
   root.replaceChildren(
     el('div', { class: 'hero' },
-      el('h1', { class: 'lead' }, 'Over 2020–26 the rules made ', el('strong', { text: pct(m.cagr, 1, false) }),
-        ' a year after costs and tax. In 2024–26, which they were never tuned on, ',
-        el('strong', { text: pct(d.holdout, 1, false) }), ' a year against ', el('strong', { text: pct(d.nifty_holdout, 1, false) }), ' for Nifty.'),
-      el('p', { class: 'meta', text: `₹10 lakh, up to 20 stocks, each bought at the next open after the filing · Indian charges, slippage and capital-gains tax · snapshot of run ${d.run_id}` }),
-      legend([[NAMES.strategy, C.strategy], [NAMES.nifty, C.nifty], [NAMES.ew + ' (before costs)', C.ew]]), growth),
-    el('dl', { class: 'strip' },
+      el('p', { class: 'kicker', text: 'A year, after costs and tax, 2020–2026' }),
+      figure,
+      el('p', { class: 'say' }, 'In 2024–26, which the rules were never tuned on, it made ', el('strong', { text: pct(d.holdout, 1, false) }),
+        ' a year, against ', el('strong', { text: pct(d.nifty_holdout, 1, false) }), ' for Nifty.'),
+      el('p', { class: 'meta', text: `₹10 lakh, up to 20 stocks, each bought at the next open after the filing, with Indian charges, slippage and capital-gains tax. Equal weight is every NSE stock held equally, before costs.` }),
+      growth),
+    el('dl', { class: 'figs glass', style: 'margin-top:26px' },
       el('div', {}, el('dt', { text: '₹10 lakh became' }), el('dd', { text: inr(m.final_equity) })),
       el('div', {}, el('dt', { text: 'Worst fall' }), el('dd', { class: 'down', text: pct(m.max_drawdown) })),
       el('div', {}, el('dt', { text: 'Trades that made money' }), el('dd', { text: pct(m.hit_rate, 0, false) })),
       el('div', {}, el('dt', { text: 'Average trade' }), el('dd', { class: tone(m.mean_trade_return), text: pct(m.mean_trade_return) })),
       el('div', {}, el('dt', { text: 'Sharpe ratio' }), el('dd', { text: (m.sharpe ?? 0).toFixed(2) }))),
-    el('section', { class: 'block' }, el('h2', { text: 'Year by year' }),
+    el('section', { class: 'block glass' }, el('h2', { text: 'Year by year' }),
       el('p', { class: 'sub', text: '2020–23 was a small-cap boom, when simply owning small stocks beat almost everything. The edge shows in 2024–26, when the market went flat.' }),
       legend([[NAMES.strategy, C.strategy, 1], [NAMES.nifty, C.nifty, 1], [NAMES.ew, C.ew, 1]]), years),
-    el('section', { class: 'block' }, el('h2', { text: 'Is it luck?' }),
+    el('section', { class: 'block glass' }, el('h2', { text: 'Is it luck?' }),
       el('p', { class: 'sub', text: 'Each bar is a full re-run of 2024–26 with one setting changed. The placebos keep every filter but swap each insider\'s stock for a random lookalike of the same size and liquidity on the same day. They lose money, so the edge comes from the insider buying, not from small stocks.' }),
       legend([['S1 as used', C.strategy, 1], ['One setting changed', '#56607a', 1], ['Placebo, no insider buying', C.loss, 1]]), luck),
-    el('section', { class: 'block' }, el('h2', { text: 'Which signals made the money' }),
+    el('section', { class: 'block glass' }, el('h2', { text: 'Which signals made the money' }),
       el('div', { class: 'tablewrap' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Signal', 'Trades', 'Made money', 'Average', 'Median', 'Profit', 'Held'].map((h, i) => el('th', { class: i ? 'r' : '', text: h })))),
         el('tbody', {}, d.attribution.map((r) => el('tr', {},
@@ -268,8 +475,14 @@ async function pageBacktest(root) {
           el('td', { class: `r ${tone(r.total_pnl)}`, text: inr(r.total_pnl, { signed: true }) }),
           el('td', { class: 'r', text: `${Math.round(r.avg_holding_days)}d` }))))))));
 
-  plot(growth, [line(d.curve, 'ew', NAMES.ew, C.ew, 1.4), line(d.curve, 'nifty', NAMES.nifty, C.nifty, 1.6), line(d.curve, 'strategy', NAMES.strategy, C.strategy, 2.6)],
-    baseLayout({ yaxis: { type: 'log', gridcolor: C.grid, zeroline: false, tickprefix: '₹', tickvals: [6e5, 1e6, 2e6, 3e6, 4e6, 6e6], ticktext: ['6 L', '10 L', '20 L', '30 L', '40 L', '60 L'] } }));
+  countUp(figure, m.cagr, (v) => pct(v, 1, false), 'bt');
+  heroChart(growth, d.curve, [
+    { key: 'ew', name: NAMES.ew, color: C.ew, width: 1.4 },
+    { key: 'nifty', name: NAMES.nifty, color: C.nifty, width: 1.6 },
+    { key: 'strategy', name: NAMES.strategy, color: C.strategy, width: 2.8, main: true },
+  ], { id: 'backtest', log: true, label: 'Growth of 10 lakh rupees, 2020 to 2026, against Nifty and an equal-weight basket',
+       yTicks: [6e5, 1e6, 2e6, 3e6, 4e6, 6e6], yFmt: (v) => `₹${v / 1e5} L`, endLabels: true,
+       endFmt: (v, ser) => `${ser.main ? 'Alphaprint' : ser.key === 'nifty' ? 'Nifty' : 'Equal wt'} ${inr(v)}` });
 
   const yr = d.yearly;
   const bars = ['strategy', 'nifty', 'ew'].map((k) => ({
@@ -297,7 +510,7 @@ async function pageBacktest(root) {
 async function pageResearch(root) {
   let d;
   try { d = await getJSON('/api/studies'); } catch (e) { return root.replaceChildren(failNotice('the research list', e)); }
-  const reader = el('article', { class: 'reader', hidden: true, 'aria-live': 'polite' });
+  const reader = el('article', { class: 'reader glass', hidden: true, 'aria-live': 'polite' });
   const open = async (name) => {
     reader.hidden = false; reader.replaceChildren(el('p', { class: 'fine', text: 'Loading the report…' }));
     try {
@@ -312,21 +525,22 @@ async function pageResearch(root) {
   };
   const live = d.rows.filter((r) => r.status === 'live').length;
   root.replaceChildren(
-    el('div', { class: 'hero' }, el('h1', { class: 'lead' }, `${d.rows.length} ideas tested. `, el('strong', { text: 'One is the engine.' })),
+    el('div', { class: 'hero' }, el('p', { class: 'kicker', text: 'Signal research' }),
+      el('h1', { class: 'lead' }, `${d.rows.length} ideas tested. `, el('strong', { text: 'One is the engine.' })),
+      el('div', { class: 'scoreline', role: 'img', 'aria-label': `${live} live, ${d.rows.length - live} not adopted` }, d.rows.map((r) => el('span', { class: r.status, title: r.study }))),
       el('p', { class: 'meta', text: 'Each idea is checked the same way: returns over the next 60 trading days against similar stocks on the same day, with rules picked on 2020–23 and tested on 2024–26. Only ideas that hold up in 2024–26 go live.' })),
-    el('ul', { class: 'verdicts' }, d.rows.map((r) => el('li', {},
+    el('ul', { class: 'verdicts glass' }, d.rows.map((r) => el('li', {},
       el('span', { class: 'name', text: r.study }), el('span', { class: `v ${r.status}`, text: r.verdict }),
       el('span', { class: 'res', text: r.result_2024_26 }),
       el('button', { class: 'link', type: 'button', text: 'Read', onclick: () => open(r.report) })))),
     reader);
-  void live;
 }
 
 // ---------- evening reports ----------
 async function pageReports(root) {
   let d;
   try { d = await getJSON('/api/daily'); } catch (e) { return root.replaceChildren(failNotice('the evening reports', e)); }
-  const reader = el('article', { class: 'reader', hidden: true });
+  const reader = el('article', { class: 'reader glass', hidden: true });
   const show = async (day) => {
     reader.hidden = false;
     const html = await (await fetch(`/api/daily/${encodeURIComponent(day)}`)).text();
@@ -334,7 +548,7 @@ async function pageReports(root) {
     doc.querySelectorAll('script, iframe, object').forEach((n) => n.remove());
     reader.replaceChildren(...doc.body.childNodes);
   };
-  const runs = d.runs.length ? el('div', { class: 'tablewrap' }, el('table', {},
+  const runs = d.runs.length ? el('div', { class: 'tablewrap glass' }, el('table', {},
     el('thead', {}, el('tr', {}, ['Day', 'Ran at', 'Result', ''].map((h) => el('th', { text: h })))),
     el('tbody', {}, d.runs.map((r) => el('tr', {},
       el('td', { text: fmtDate(r.day) }), el('td', { text: r.started_at ? new Date(r.started_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '–' }),

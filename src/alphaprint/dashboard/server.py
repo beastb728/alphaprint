@@ -149,7 +149,7 @@ async def paper(request: Request) -> JSONResponse:
         "positions": _rows(pos, ["symbol", "signal_code", "signal_name", "entry_date",
                                  "entry_price", "last_price", "ret", "pnl", "market_value",
                                  "weight", "exit_due", "why_bought"] if not pos.empty else None),
-        "closed": _rows(closed), "closed_summary": closed_summary,
+        "closed": _rows(closed), "closed_summary": closed_summary, "sparks": p.sparks,
         "pending": _rows(p.pending, ["kind", "symbol", "signal_code", "fill_date", "reason"]
                          if not p.pending.empty else None),
         "fills": _rows(p.fills.head(200), ["trade_date", "side", "symbol", "quantity", "price",

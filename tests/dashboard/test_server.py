@@ -66,6 +66,7 @@ def test_paper_endpoint(client):
     assert d["curve"] and d["closed"]  # the 3-session hold has finished by 27 Feb
     assert d["closed"][0]["why_bought"].startswith("A promoter (owner) bought ₹2.00 Cr")
     assert d["closed_summary"]["n"] == 1
+    assert isinstance(d["sparks"], dict)
 
 
 def test_signals_and_reports_endpoints(client):

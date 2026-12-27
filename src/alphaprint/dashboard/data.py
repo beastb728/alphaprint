@@ -48,6 +48,7 @@ class Paper:
     pending: pd.DataFrame  # orders of the latest step not yet filled
     nifty: pd.Series = field(default_factory=pd.Series)  # Nifty close over the same days
     closed: pd.DataFrame = field(default_factory=pd.DataFrame)  # finished trades with P&L
+    sparks: dict = field(default_factory=dict)  # symbol -> closes since it was bought
 
     @property
     def started(self) -> bool:
@@ -287,6 +288,20 @@ def paper(work_store: Path, account: str = "default") -> Paper:
                                        zip(positions["signal_code"], positions["why_bought"])]
             positions = positions.sort_values("market_value", ascending=False)
         closed = closed_trades(fills, entries, exits)
+        sparks: dict[str, list[float]] = {}
+        if not positions.empty and _has(con, "prices_daily"):
+            pos_dates = pd.to_datetime(positions["entry_date"])
+            isins = [i for i in positions["isin"].dropna().unique().tolist()]
+            if isins:
+                pxs = con.execute(
+                    "SELECT isin, trade_date, close FROM prices_daily WHERE exchange = 'NSE' "
+                    "AND isin IN (SELECT unnest(?::VARCHAR[])) AND trade_date >= ? "
+                    "QUALIFY row_number() OVER (PARTITION BY isin, trade_date ORDER BY series) = 1 "
+                    "ORDER BY trade_date", [isins, pos_dates.min().date()]).df()
+                pxs["trade_date"] = pd.to_datetime(pxs["trade_date"])
+                for sym, isin, d0 in zip(positions["symbol"], positions["isin"], pos_dates):
+                    seg = pxs[(pxs["isin"] == isin) & (pxs["trade_date"] >= d0)]["close"]
+                    sparks[sym] = [round(float(v), 2) for v in seg]
         nifty = pd.Series(dtype=float)
         if not cash.empty and _has(con, "prices_daily"):
             n = con.execute("SELECT trade_date, close FROM prices_daily WHERE upper(symbol)="
@@ -301,7 +316,7 @@ def paper(work_store: Path, account: str = "default") -> Paper:
         if not pending.empty:
             pending["reason"] = [plain_reason(c, r) for c, r in
                                  zip(pending["signal_code"], pending["reason"])]
-        return Paper(account, steps, cash, positions, fills, pending, nifty, closed)
+        return Paper(account, steps, cash, positions, fills, pending, nifty, closed, sparks)
     finally:
         con.close()
 

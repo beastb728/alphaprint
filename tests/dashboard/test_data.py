@@ -149,3 +149,9 @@ def test_plain_reason_falls_back_to_raw_text():
 def test_paper_holdings_say_why_they_were_bought(work):
     p = data.paper(work)
     assert p.positions["why_bought"].iloc[0]  # filled from the entry order
+
+
+def test_paper_holdings_have_price_history_since_buying(work):
+    p = data.paper(work)
+    closes = p.sparks["AAA"]
+    assert len(closes) >= 2  # bought 17 Feb, held to the 20 Feb step
