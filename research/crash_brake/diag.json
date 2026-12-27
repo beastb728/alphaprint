@@ -1,0 +1,212 @@
+{
+ "ma:N500:200": {
+  "2020\u201323|off": {
+   "n": 198.0,
+   "mean_ret": 0.1169,
+   "median_ret": 0.0883,
+   "hit": 0.6465,
+   "mean_excess": 0.0691
+  },
+  "2020\u201323|on": {
+   "n": 46.0,
+   "mean_ret": 0.1377,
+   "median_ret": 0.0969,
+   "hit": 0.6522,
+   "mean_excess": 0.0596
+  },
+  "2024\u201326|off": {
+   "n": 145.0,
+   "mean_ret": 0.0127,
+   "median_ret": -0.0308,
+   "hit": 0.4345,
+   "mean_excess": 0.0136
+  },
+  "2024\u201326|on": {
+   "n": 65.0,
+   "mean_ret": 0.1148,
+   "median_ret": 0.0555,
+   "hit": 0.6462,
+   "mean_excess": 0.0593
+  }
+ },
+ "ma:SC250:200": {
+  "2020\u201323|off": {
+   "n": 191.0,
+   "mean_ret": 0.1158,
+   "median_ret": 0.0866,
+   "hit": 0.6387,
+   "mean_excess": 0.0669
+  },
+  "2020\u201323|on": {
+   "n": 53.0,
+   "mean_ret": 0.139,
+   "median_ret": 0.1057,
+   "hit": 0.6792,
+   "mean_excess": 0.0689
+  },
+  "2024\u201326|off": {
+   "n": 157.0,
+   "mean_ret": 0.0297,
+   "median_ret": -0.0349,
+   "hit": 0.4268,
+   "mean_excess": 0.0182
+  },
+  "2024\u201326|on": {
+   "n": 53.0,
+   "mean_ret": 0.0875,
+   "median_ret": 0.0555,
+   "hit": 0.717,
+   "mean_excess": 0.0559
+  }
+ },
+ "ma:N500:100": {
+  "2020\u201323|off": {
+   "n": 176.0,
+   "mean_ret": 0.1277,
+   "median_ret": 0.1063,
+   "hit": 0.6591,
+   "mean_excess": 0.0707
+  },
+  "2020\u201323|on": {
+   "n": 68.0,
+   "mean_ret": 0.1029,
+   "median_ret": 0.066,
+   "hit": 0.6176,
+   "mean_excess": 0.0586
+  },
+  "2024\u201326|off": {
+   "n": 122.0,
+   "mean_ret": 0.0292,
+   "median_ret": -0.0165,
+   "hit": 0.4672,
+   "mean_excess": 0.0255
+  },
+  "2024\u201326|on": {
+   "n": 88.0,
+   "mean_ret": 0.0653,
+   "median_ret": 0.0176,
+   "hit": 0.5455,
+   "mean_excess": 0.0309
+  }
+ },
+ "dd:N500:10": {
+  "2020\u201323|off": {
+   "n": 205.0,
+   "mean_ret": 0.1179,
+   "median_ret": 0.0875,
+   "hit": 0.6488,
+   "mean_excess": 0.0694
+  },
+  "2020\u201323|on": {
+   "n": 39.0,
+   "mean_ret": 0.1361,
+   "median_ret": 0.1047,
+   "hit": 0.641,
+   "mean_excess": 0.0566
+  },
+  "2024\u201326|off": {
+   "n": 178.0,
+   "mean_ret": 0.0358,
+   "median_ret": -0.0259,
+   "hit": 0.4551,
+   "mean_excess": 0.0276
+  },
+  "2024\u201326|on": {
+   "n": 32.0,
+   "mean_ret": 0.0917,
+   "median_ret": 0.0608,
+   "hit": 0.75,
+   "mean_excess": 0.0282
+  }
+ },
+ "dd:SC250:20": {
+  "2020\u201323|off": {
+   "n": 232.0,
+   "mean_ret": 0.119,
+   "median_ret": 0.0872,
+   "hit": 0.6466,
+   "mean_excess": 0.0694
+  },
+  "2020\u201323|on": {
+   "n": 12.0,
+   "mean_ret": 0.1556,
+   "median_ret": 0.1664,
+   "hit": 0.6667,
+   "mean_excess": 0.0286
+  },
+  "2024\u201326|off": {
+   "n": 196.0,
+   "mean_ret": 0.0354,
+   "median_ret": -0.0178,
+   "hit": 0.4745,
+   "mean_excess": 0.0249
+  },
+  "2024\u201326|on": {
+   "n": 14.0,
+   "mean_ret": 0.1693,
+   "median_ret": 0.0829,
+   "hit": 0.8571,
+   "mean_excess": 0.0679
+  }
+ },
+ "ret:N500:20:5": {
+  "2020\u201323|off": {
+   "n": 225.0,
+   "mean_ret": 0.1275,
+   "median_ret": 0.1057,
+   "hit": 0.6622,
+   "mean_excess": 0.0746
+  },
+  "2020\u201323|on": {
+   "n": 19.0,
+   "mean_ret": 0.042,
+   "median_ret": -0.0001,
+   "hit": 0.4737,
+   "mean_excess": -0.019
+  },
+  "2024\u201326|off": {
+   "n": 190.0,
+   "mean_ret": 0.0399,
+   "median_ret": -0.0147,
+   "hit": 0.4789,
+   "mean_excess": 0.0255
+  },
+  "2024\u201326|on": {
+   "n": 20.0,
+   "mean_ret": 0.0866,
+   "median_ret": 0.0311,
+   "hit": 0.7,
+   "mean_excess": 0.0492
+  }
+ },
+ "rel:200": {
+  "2020\u201323|off": {
+   "n": 155.0,
+   "mean_ret": 0.1381,
+   "median_ret": 0.1116,
+   "hit": 0.6645,
+   "mean_excess": 0.0743
+  },
+  "2020\u201323|on": {
+   "n": 89.0,
+   "mean_ret": 0.0908,
+   "median_ret": 0.0664,
+   "hit": 0.618,
+   "mean_excess": 0.0552
+  },
+  "2024\u201326|off": {
+   "n": 119.0,
+   "mean_ret": 0.0421,
+   "median_ret": -0.0275,
+   "hit": 0.4454,
+   "mean_excess": 0.0227
+  },
+  "2024\u201326|on": {
+   "n": 91.0,
+   "mean_ret": 0.0472,
+   "median_ret": 0.01,
+   "hit": 0.5714,
+   "mean_excess": 0.0343
+  }
+ }
+}
