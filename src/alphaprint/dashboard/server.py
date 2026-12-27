@@ -30,6 +30,9 @@ HERE = Path(__file__).parent
 STATIC = HERE / "static"
 PLOTLY_JS = Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
 STRESS_CSV = config.PROJECT_ROOT / "research" / "s1_stress" / "summary.csv"
+# A sample paper account (built from real Oct-Dec 2026 signals) shown on request before the real
+# account has data, so the page can be seen in full. Never mixed with the real account.
+PREVIEW_JSON = config.DATA_DIR / "dashboard" / "preview.json"
 START_CAPITAL = 1_000_000.0
 _md = MarkdownIt("commonmark").enable("table")
 
@@ -83,7 +86,7 @@ def _next_run() -> str | None:
 async def status(_: Request) -> JSONResponse:
     cfg = _cfg()
     last = data.runs(cfg.runs_log, n=1)
-    out = {"next_run": _next_run(), "last_run": None}
+    out = {"next_run": _next_run(), "last_run": None, "preview_available": PREVIEW_JSON.exists()}
     if not last.empty:
         r = last.iloc[0]
         failed = [s["name"] for s in (r.get("steps") or []) if s.get("status") == "failed"]
@@ -94,7 +97,18 @@ async def status(_: Request) -> JSONResponse:
     return JSONResponse(out)
 
 
+def _preview(part: str) -> JSONResponse | None:
+    import json
+    if not PREVIEW_JSON.exists():
+        return None
+    body = json.loads(PREVIEW_JSON.read_text())[part]
+    body["preview"] = True
+    return JSONResponse(body)
+
+
 async def paper(request: Request) -> JSONResponse:
+    if request.query_params.get("preview") and (r := _preview("paper")):
+        return r
     cfg = _cfg()
     account = request.query_params.get("account", "default")
     if not cfg.work_store.exists():
@@ -158,7 +172,9 @@ async def paper(request: Request) -> JSONResponse:
     })
 
 
-async def signals(_: Request) -> JSONResponse:
+async def signals(request: Request) -> JSONResponse:
+    if request.query_params.get("preview") and (r := _preview("signals")):
+        return r
     cfg = _cfg()
     if not cfg.work_store.exists():
         return JSONResponse({"run": None, "rows": []})

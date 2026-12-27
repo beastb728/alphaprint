@@ -71,6 +71,8 @@ const sv = (tag, attrs = {}) => {
 };
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const drawnOnce = new Set();  // the draw-in plays once per chart per visit
+let previewMode = sessionStorage.getItem('ap-preview') === '1';
+let previewAvailable = false;
 
 /* Hero line chart in SVG: the main series glows and draws itself in; the crosshair shows values.
    series: [{key, name, color, width, main}] over rows [{date, ...}] */
@@ -244,6 +246,7 @@ async function loadStatus() {
   const node = document.getElementById('runline');
   try {
     const s = await getJSON('/api/status');
+    previewAvailable = !!s.preview_available;
     node.replaceChildren(el('span', { class: 'pulse', 'aria-hidden': 'true' }));
     if (s.last_run) {
       const lr = s.last_run;
@@ -261,10 +264,18 @@ async function loadStatus() {
 // ---------- paper account ----------
 async function pageOverview(root) {
   let d, sig;
-  try { [d, sig] = await Promise.all([getJSON('/api/paper'), getJSON('/api/signals').catch(() => ({ rows: [] }))]); }
-  catch (e) { return root.replaceChildren(failNotice('the paper account', e)); }
+  try {
+    [d, sig] = await Promise.all([getJSON('/api/paper'), getJSON('/api/signals').catch(() => ({ rows: [] }))]);
+    // the sample preview is only for before the real account has data; the real account always wins
+    if (d.started && previewMode) { previewMode = false; sessionStorage.removeItem('ap-preview'); }
+    if (!d.started && !d.busy && previewMode) {
+      [d, sig] = await Promise.all([getJSON('/api/paper?preview=1'), getJSON('/api/signals?preview=1').catch(() => ({ rows: [] }))]);
+    }
+  } catch (e) { return root.replaceChildren(failNotice('the paper account', e)); }
   if (d.busy) return root.replaceChildren(busyNotice());
   if (!d.started) {
+    const show = el('button', { class: 'cta', type: 'button', text: 'Show a preview with sample data',
+      onclick: () => { previewMode = true; sessionStorage.setItem('ap-preview', '1'); drawnOnce.clear(); route(); } });
     return root.replaceChildren(el('div', { class: 'empty' },
       el('p', { class: 'fine', text: 'Paper account' }),
       el('h1', { class: 'lead', text: 'Paper trading starts with the next evening run.' }),
@@ -273,7 +284,8 @@ async function pageOverview(root) {
       el('ol', {}, el('li', { text: 'the account against Nifty, starting from ₹10 lakh' }),
         el('li', { text: 'every stock held, why it was bought, and how it has moved since' }),
         el('li', { text: 'finished trades with their profit or loss, and why they were sold' }),
-        el('li', { text: 'orders waiting for the next open' }))));
+        el('li', { text: 'orders waiting for the next open' })),
+      previewAvailable ? show : null));
   }
   const s = d.summary;
   const beat = s.nifty_since_start == null ? null : s.since_start - s.nifty_since_start;
@@ -290,9 +302,14 @@ async function pageOverview(root) {
     el('span', { class: 'what', text: r.reason || '' }))))
     : el('p', { class: 'fine', text: 'Nothing queued for tomorrow\'s open.' });
 
+  const banner = d.preview ? el('div', { class: 'preview-bar', role: 'status' },
+    el('span', {}, el('strong', { text: 'Preview with sample data. ' }), 'This account was built from real Oct–Dec 2026 signals to show the page. Your real paper account fills in after the first evening run.'),
+    el('button', { class: 'link', type: 'button', text: 'Hide preview',
+      onclick: () => { previewMode = false; sessionStorage.removeItem('ap-preview'); route(); } })) : null;
   root.replaceChildren(
+    banner,
     el('div', { class: 'hero' },
-      el('p', { class: 'kicker', text: `Paper account, started ${fmtDate(s.started_on)} with ₹10 lakh` }),
+      el('p', { class: 'kicker', text: `${d.preview ? 'Sample paper account' : 'Paper account'}, started ${fmtDate(s.started_on)} with ₹10 lakh` }),
       figure,
       el('p', { class: 'say' }, el('strong', { class: tone(s.since_start), text: pct(s.since_start) }), ' since it started',
         s.nifty_since_start == null ? '.' : [', while Nifty moved ', el('strong', { class: tone(s.nifty_since_start), text: pct(s.nifty_since_start) }), '.'],
@@ -574,7 +591,7 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', () => {
-  loadStatus(); route();
+  loadStatus().finally(route);  // status first: it says whether a preview exists
   // refresh live pages every minute (the evening run may have finished)
   setInterval(() => { loadStatus(); if (['', '#overview', '#signals', '#reports'].includes(location.hash)) route(); }, 60000);
 });

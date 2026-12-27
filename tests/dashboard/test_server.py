@@ -91,3 +91,13 @@ def test_backtest_stress_and_studies(client):
 
 def test_report_files_cannot_escape_reports_folder(client):
     assert client.get("/reports-files/../pyproject.toml").status_code == 404
+
+
+def test_preview_is_served_only_when_asked_and_marked(client, tmp_path, monkeypatch):
+    from alphaprint.dashboard import server
+    prev = tmp_path / "preview.json"
+    prev.write_text(json.dumps({"paper": {"started": True, "summary": {}}, "signals": {"rows": []}}))
+    monkeypatch.setattr(server, "PREVIEW_JSON", prev)
+    assert client.get("/api/status").json()["preview_available"] is True
+    assert client.get("/api/paper?preview=1").json()["preview"] is True
+    assert "preview" not in client.get("/api/paper").json()  # the real account is never mixed
