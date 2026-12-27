@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Alphaprint dashboard
+Comment=Paper account, signals, backtest and research
+Exec=/home/ishaan/Desktop/projects/claude/market/scripts/dashboard.sh
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Office;Finance;

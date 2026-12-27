@@ -24,6 +24,30 @@ Phase 1 (data engine, Tier 1 signals, backtest and paper ledger) is built and te
 | `alphaprint backtest` | Indian costs and tax, portfolio simulation, event studies, paper-trading ledger |
 | `alphaprint crypto` | Binance and Deribit history, token-unlock calendar, S7 (S8 throttle off by default: it hurt after tax), taxed crypto backtest |
 
+
+## Dashboard
+
+```bash
+uv run alphaprint dashboard run      # opens http://127.0.0.1:8501 (this computer only)
+```
+
+Or use **Alphaprint dashboard** in the app menu (`deploy/alphaprint-dashboard.desktop`, which runs `scripts/dashboard.sh`).
+
+Pages:
+- **Paper account:** value against Nifty, open positions, orders waiting for the next open, fills.
+- **Today's signals:** buys, exits and blocks from the latest evening run.
+- **Backtest 2020–26:** equity against Nifty and equal weight, drawdown, years, per-signal P&L.
+- **Signal research:** every study's verdict, plus the reports.
+- **Daily reports:** each evening's summary and run log.
+
+The dashboard only reads: stores are opened read-only. While the evening run writes, the page says so instead of failing.
+
+The backtest page reads a saved snapshot. Refresh it after a new full run:
+
+```bash
+uv run alphaprint dashboard snapshot --store data/research/full.duckdb --signals-run full1 --end 2026-12-24
+```
+
 ## Quick start
 
 Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
@@ -45,6 +69,7 @@ src/alphaprint/
   engine/     market data and filings collectors
   signals/    signal definitions and registry
   backtest/   costs, tax, engine, metrics, event study, paper ledger
+  dashboard/  Streamlit dashboard (read-only) and backtest snapshot
   crypto/     crypto collectors, signals and backtest
 docs/         architecture, contracts and per-workstream notes
 reports/      research behind the signals

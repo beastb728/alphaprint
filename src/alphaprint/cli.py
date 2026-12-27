@@ -16,7 +16,7 @@ from alphaprint.core.store import Store
 
 app = typer.Typer(no_args_is_help=True, help="Alphaprint: a smart-money trading algorithm")
 
-for _name in ("engine", "signals", "backtest", "crypto", "daily"):
+for _name in ("engine", "signals", "backtest", "crypto", "daily", "dashboard"):
     try:
         _mod = importlib.import_module(f"alphaprint.{_name}.cli")
     except ModuleNotFoundError as exc:
