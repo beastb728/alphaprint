@@ -1,7 +1,7 @@
 # Intraday account: proposed rule set (draft for approval)
 
-Status: **draft, 30 Dec 2026. Nothing is built yet.** Please approve or change it. Once it is
-approved, the rules stay fixed. We do not tune them on the data we test them on.
+Status: **approved 30 Dec 2026 with the defaults in section 4.** The rules are now fixed. We do
+not tune them on the data we test them on.
 
 This is research on paper money only. It is not advice to buy or sell anything.
 
@@ -373,17 +373,31 @@ close: buyers rush in before trading locks.
 Phase 2 (N1, N5, M1 and whichever others you keep) starts after you have seen the Phase 1
 results.
 
-## 4. Questions for you
+## 4. Decisions (approved 30 Dec 2026)
 
-1. **Standard rules R1–R4:** approve as written, or change any number?
-2. **Crypto window:** 20:00–02:30 IST (US hours, the busiest, no overlap with India)? The
-   alternative is a full UTC day.
-3. **Shorts:** allow short trades (India intraday shorts; crypto shorts via perpetual futures)?
-   If not, every rule runs long-only.
-4. **Archive size:** Nifty 100 only (about 100 requests a night), or also the about 200 other
-   liquid stocks N1 needs (about 300 a night)?
-5. **Nightly timer:** may I add the separate `alphaprint-intraday.timer` for the archive?
-6. **New rules:**
-   - keep N5, M1, N1, M2, M3, N2, N6 and N4 (recorder only);
-   - drop N7 (CryptoPanic);
-   - move N3 (index inclusion) to a daily study?
+1. R1–R4 as written.
+2. Crypto window 20:00–02:30 IST (14:30–21:00 UTC).
+3. Shorts allowed: India intraday shorts; crypto shorts via perpetual futures at the same fees.
+4. The nightly archive covers Nifty 100 + NIFTYBEES + the other liquid NSE stocks (median daily
+   traded value ≥ ₹20 crore), about 300 symbols.
+5. A separate `alphaprint-intraday.timer` runs the archive, apart from S1's timer.
+6. Keep N5, M1, N1, M2, M3, N2, N6 and N4 (recorder only) for Phase 2. Drop N7 (CryptoPanic).
+   Move N3 (index inclusion) to a daily-bar study.
+
+## 5. When several rules pass: run them side by side
+
+- **Each rule is its own strategy, with its own name** (I1–I4 for R1–R4; new ones follow), so
+  they never mix with S1–S8.
+- **Every rule that passes the section 0.6 bar goes to paper trading,** not just the best one.
+- **First, a combined replay.** All the survivors run together on history: one ₹1 lakh account
+  with the shared limits (4 positions, 0.5% risk each, ₹1,500 daily loss stop). If two rules
+  mostly fire on the same days in the same direction, they are the same bet twice, and only the
+  stronger one is kept.
+- **The survivors share the pot but keep separate scorecards:** trades, profit and worst drop,
+  per rule.
+- **Priority:** when the 4 slots are full, the rule with the better backtest profit factor gets
+  the next slot. The order is fixed before paper trading starts.
+- **Rules are never merged into one combined rule.** A blend gets tuned until it fits the past.
+  A combination can be tested later as a new rule of its own, against the same bar.
+- **Pruning:** after 50 paper trades, a rule that is clearly worse than its backtest is switched
+  off.
