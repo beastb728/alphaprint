@@ -64,8 +64,8 @@ def main() -> None:
     md.append(f"### Crypto, 1-minute bars, {config.CRYPTO_START:%b %Y} – {last_day:%d %b %Y}\n")
     sections = [
         ("Development period, Jan 2020 – Jun 2025, base fees (0.10% a side)",
-         dict(end=hold), False),
-        ("Held-back period, Jul 2025 – Dec 2026, base fees (run once)", dict(start=hold), False),
+         {"end": hold}, False),
+        ("Held-back period, Jul 2025 – Dec 2026, base fees (run once)", {"start": hold}, False),
         ("Whole period at Indian-exchange fees (0.30% a side)", {}, True),
     ]
     for title, span, stress in sections:
@@ -76,7 +76,7 @@ def main() -> None:
             res = run_rule(cc, name, stress=stress, tax=True, **span)
             m = metrics(res)
             ok = why = None
-            if span == dict(end=hold) and not stress:
+            if span == {"end": hold} and not stress:
                 h = metrics(run_rule(cc, name, start=hold, tax=True))
                 ok, why = passes(m, "crypto", h)
                 results["crypto"][name] = {"dev": asdict(m), "holdout": asdict(h),
@@ -84,7 +84,7 @@ def main() -> None:
                 df = res.frame()
                 df["run_id"] = "phase1-crypto-dev"
                 trades_out.append(df)
-            elif span == dict(start=hold):
+            elif span == {"start": hold}:
                 results["crypto"][name]["holdout_trades"] = m.trades
                 df = res.frame()
                 df["run_id"] = "phase1-crypto-holdout"
