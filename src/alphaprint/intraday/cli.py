@@ -1,0 +1,65 @@
+"""Intraday account CLI: `uv run python -m alphaprint.intraday.cli --help`.
+
+Not mounted under the main `alphaprint` command yet: that needs a one-line change to the shared
+src/alphaprint/cli.py, which this workstream does not edit without asking.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+import typer
+
+from alphaprint.intraday import binance_1m, config, store, universe, yahoo
+
+app = typer.Typer(no_args_is_help=True, help="Intraday paper account (separate Rs 1 lakh book)")
+
+
+@app.command("crypto-history")
+def crypto_history(start: str = typer.Option(str(config.CRYPTO_START)),
+                   coins: str = typer.Option(",".join(config.CRYPTO_COINS))) -> None:
+    """Load 1-minute bars from the Binance archive, start date to yesterday (UTC)."""
+    with store.connect() as con:
+        n = binance_1m.collect(con, coins.split(","), date.fromisoformat(start),
+                               datetime.now(UTC).date())
+        con.execute("CHECKPOINT")
+    typer.echo(f"crypto bars stored: {n:,}")
+
+
+@app.command("india-context")
+def india_context(days: int = typer.Option(420)) -> None:
+    """Refresh the universe, daily closes and gap-fade skip days from the other stores."""
+    with store.connect() as con:
+        syms = universe.refresh_universe(con, log=typer.echo)
+        since = date.today() - timedelta(days=days)
+        typer.echo(f"universe: {len(syms)} symbols")
+        typer.echo(f"daily rows: {universe.refresh_daily(con, syms, since, typer.echo):,}")
+        typer.echo(f"skip days: {universe.refresh_skip_days(con, syms, since, typer.echo):,}")
+
+
+@app.command("india-history")
+def india_history(days_5m: int = typer.Option(59), days_1m: int = typer.Option(29)) -> None:
+    """First pull of Indian intraday history from Yahoo (about 6 requests per symbol)."""
+    with store.connect() as con:
+        syms = universe.universe(con)
+        counts = yahoo.collect(con, syms, {"5m": days_5m, "1m": days_1m}, log=typer.echo)
+        con.execute("CHECKPOINT")
+    typer.echo(f"india bars stored: {counts}")
+
+
+@app.command("archive")
+def archive(days: int = typer.Option(7)) -> None:
+    """Nightly archive: the last `days` of 1-minute and 5-minute bars for the whole universe
+    (Yahoo keeps 1-minute bars about 30 days; re-fetching a week covers missed nights)."""
+    with store.connect() as con:
+        syms = universe.refresh_universe(con, log=typer.echo)
+        counts = yahoo.collect(con, syms, {"1m": days, "5m": days}, log=typer.echo)
+        since = date.today() - timedelta(days=30)
+        universe.refresh_daily(con, syms, since, typer.echo)
+        universe.refresh_skip_days(con, syms, since, typer.echo)
+        con.execute("CHECKPOINT")
+    typer.echo(f"archived: {counts}")
+
+
+if __name__ == "__main__":
+    app()
