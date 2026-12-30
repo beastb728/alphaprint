@@ -26,6 +26,21 @@ def crypto_history(start: str = typer.Option(str(config.CRYPTO_START)),
     typer.echo(f"crypto bars stored: {n:,}")
 
 
+@app.command("futures-history")
+def futures_history(coins: str = typer.Option(",".join(config.CRYPTO_COINS)),
+                    oi: bool = typer.Option(True)) -> None:
+    """Funding rates (monthly) and 5-minute open interest (daily) from the Binance archive."""
+    from alphaprint.intraday import futures
+
+    today = datetime.now(UTC).date()
+    with store.connect() as con:
+        futures.collect_funding(con, coins.split(","), config.CRYPTO_START, today, log=typer.echo)
+        if oi:
+            futures.collect_oi(con, coins.split(","), futures.METRICS_START, today,
+                               log=typer.echo)
+        con.execute("CHECKPOINT")
+
+
 @app.command("india-context")
 def india_context(days: int = typer.Option(420)) -> None:
     """Refresh the universe, daily closes and gap-fade skip days from the other stores."""

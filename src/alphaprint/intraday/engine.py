@@ -47,6 +47,8 @@ class DayBars:
     volume: np.ndarray
     prev_close: float | None = None  # India: the official NSE close of the previous session
     skip_reasons: frozenset[str] = frozenset()
+    extra: dict[str, np.ndarray] = field(default_factory=dict)  # per-bar extra columns
+    info: dict = field(default_factory=dict)  # per-day facts (e.g. funding signal)
 
     def __len__(self) -> int:
         return len(self.mod)
@@ -87,6 +89,7 @@ class Candidate:
     risk_per_unit: float
     reason: str  # stop | target | time | max_hold | end
     crosses_funding: bool = False
+    funding_rate: float | None = None  # the 16:00 UTC rate, when known (longs pay it)
 
 
 @dataclass
@@ -122,7 +125,8 @@ class Result:
 def iter_days(bars: pd.DataFrame, symbol: str, session: Session, bar_min: int,
               prev_close: dict[date, float] | None = None,
               skip: dict[date, frozenset[str]] | None = None,
-              min_bars: int = 10) -> Iterator[DayBars]:
+              min_bars: int = 10, extra_cols: tuple[str, ...] = (),
+              info: dict[date, dict] | None = None) -> Iterator[DayBars]:
     """Yield the session days of one symbol's bars (ts ascending, UTC). Days with fewer than
     `min_bars` bars inside the window are dropped (holidays, data gaps)."""
     if bars.empty:
@@ -144,7 +148,9 @@ def iter_days(bars: pd.DataFrame, symbol: str, session: Session, bar_min: int,
             low=g["low"].to_numpy(float), close=g["close"].to_numpy(float),
             volume=g["volume"].to_numpy(float),
             prev_close=prev_close.get(day) if prev_close is not None else None,
-            skip_reasons=skip.get(day, frozenset()) if skip is not None else frozenset())
+            skip_reasons=skip.get(day, frozenset()) if skip is not None else frozenset(),
+            extra={c: g[c].to_numpy(float) for c in extra_cols},
+            info=(info or {}).get(day, {}))
 
 
 # ------------------------------------------------------------------------------------------
@@ -207,7 +213,8 @@ def simulate(day: DayBars, s: Setup, slip: Slippage) -> Candidate | None:
                      side=side, entry_ts=pd.Timestamp(day.ts[i], tz="UTC"),
                      exit_ts=pd.Timestamp(out_ts, tz="UTC"), entry_price=float(entry),
                      exit_price=float(px), risk_per_unit=float(risk), reason=reason,
-                     crosses_funding=crosses)
+                     crosses_funding=crosses,
+                     funding_rate=day.info.get("fund_1600_rate") if crosses else None)
 
 
 # ------------------------------------------------------------------------------------------
@@ -272,8 +279,13 @@ def run_account(cands: Iterable[Candidate], costs_for: Callable[[str], object],
                 skipped["too_small"] += 1
                 continue
             ev, xv = qty * c.entry_price, qty * c.exit_price
-            fees = costs_for(c.market).round_trip(c.side, ev, xv, c.crosses_funding)
-            pnl = c.side * (xv - ev) - fees
+            if c.funding_rate is not None:  # the actual rate: longs pay it, shorts receive it
+                fees = costs_for(c.market).round_trip(c.side, ev, xv, False)
+                funding = -c.side * c.funding_rate * ev
+            else:  # unknown rate: a flat 0.01% charge (RULES.md 0.4)
+                fees = costs_for(c.market).round_trip(c.side, ev, xv, c.crosses_funding)
+                funding = 0.0
+            pnl = c.side * (xv - ev) - fees + funding
             after = pnl - CRYPTO_TAX * max(pnl, 0.0) if (tax and c.market == "crypto") else pnl
             taken.append(Trade(c, qty, fees, pnl, after))
         equity += sum(t.pnl for t in taken)

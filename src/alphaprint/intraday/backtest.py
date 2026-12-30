@@ -58,13 +58,77 @@ def skip_map(con: duckdb.DuckDBPyConnection, symbol: str) -> dict[date, frozense
     return {d: frozenset(r) for d, r in out.items()}
 
 
+def add_crypto_extras(con: duckdb.DuckDBPyConnection, coin: str,
+                      bars: pd.DataFrame) -> pd.DataFrame:
+    """Per-bar inputs of I5, computed on the full 24-hour bar stream before the window cut:
+    vol24  mean volume per minute over the 1,440 minutes before the bar (the bar excluded);
+    oi_chg5  change in open interest between the latest 5-minute snapshots at the bar's close
+             and five minutes earlier (NaN where there is no open-interest data)."""
+    out = bars.copy()
+    out["vol24"] = out["volume"].rolling(1440, min_periods=1440).mean().shift(1)
+    try:
+        oi = con.execute("SELECT ts, oi FROM id_oi WHERE symbol=? ORDER BY ts", [coin]).df()
+    except duckdb.Error:
+        oi = pd.DataFrame(columns=["ts", "oi"])
+    out["oi_chg5"] = np.nan
+    if not oi.empty:
+        oi["ts"] = pd.to_datetime(oi["ts"], utc=True)
+        oi = oi.sort_values("ts")
+        close_t = out["ts"] + pd.Timedelta(minutes=1)
+        now = pd.merge_asof(pd.DataFrame({"t": close_t}), oi, left_on="t", right_on="ts",
+                            direction="backward", tolerance=pd.Timedelta(minutes=10))["oi"]
+        before = pd.merge_asof(pd.DataFrame({"t": close_t - pd.Timedelta(minutes=5)}), oi,
+                               left_on="t", right_on="ts", direction="backward",
+                               tolerance=pd.Timedelta(minutes=10))["oi"]
+        out["oi_chg5"] = (now / before - 1).to_numpy()
+    return out
+
+
+def funding_info(con: duckdb.DuckDBPyConnection, coin: str, days: int = 90) -> dict[date, dict]:
+    """Per UTC day: the last settled rate before 15:30 UTC and the 16:00 settlement's rate, each
+    with its percentile rank among the settlements of the previous `days` days (past only)."""
+    try:
+        f = con.execute("SELECT funding_time, rate FROM id_funding WHERE symbol=? "
+                        "ORDER BY funding_time", [coin]).df()
+    except duckdb.Error:
+        return {}
+    if f.empty:
+        return {}
+    f["t"] = pd.to_datetime(f["funding_time"], utc=True).dt.round("min")
+    t = f["t"].dt.tz_convert("UTC").dt.tz_localize(None).to_numpy()  # naive UTC
+    r = f["rate"].to_numpy(float)
+    window = np.timedelta64(days, "D")
+
+    def pct_at(i: int) -> float:
+        lo = np.searchsorted(t, t[i] - window)
+        past = r[lo:i]
+        if len(past) < days * 2:  # need most of the 90 days (3 settlements a day at 8h)
+            return float("nan")
+        return float((past < r[i]).mean())
+
+    out: dict[date, dict] = {}
+    for d in sorted(set(f["t"].dt.date)):
+        cut = np.datetime64(pd.Timestamp(d) + pd.Timedelta(hours=15, minutes=30))
+        i_sig = int(np.searchsorted(t, cut, side="right")) - 1
+        at16 = np.datetime64(pd.Timestamp(d) + pd.Timedelta(hours=16))
+        i16 = int(np.searchsorted(t, at16))
+        info: dict = {}
+        if i_sig >= 0 and t[i_sig] > cut - np.timedelta64(1, "D"):
+            info["fund_sig_rate"], info["fund_sig_pct"] = float(r[i_sig]), pct_at(i_sig)
+        if i16 < len(t) and t[i16] == at16:
+            info["fund_1600_rate"], info["fund_1600_pct"] = float(r[i16]), pct_at(i16)
+        out[d] = info
+    return out
+
+
 def candidates(con: duckdb.DuckDBPyConnection, market: str, interval: str, symbols: list[str],
                rules=STANDARD, start: date | None = None, end: date | None = None,
                log: Callable[[str], None] | None = None,
-               zero_cost: bool = False) -> list[Candidate]:
+               zero_cost: bool = False, crypto_extras: bool = False,
+               session=None) -> list[Candidate]:
     """Path pass for one market. zero_cost=True fills with no slippage (paired with
     costs_for(zero=True), it measures a rule's raw edge before any cost)."""
-    session = config.SESSIONS[market]
+    session = session or config.SESSIONS[market]
     out: list[Candidate] = []
     for n, sym in enumerate(symbols, 1):
         bars = store.load_bars(con, market, sym, interval,
@@ -76,7 +140,14 @@ def candidates(con: duckdb.DuckDBPyConnection, market: str, interval: str, symbo
         skips = skip_map(con, sym) if market == "india" else None
         slip = Slippage(0.0, 0.0) if zero_cost else slippage_for(market, sym)
         states: dict[str, dict] = {r.name: {} for r in rules}
-        for day in iter_days(bars, sym, session, INTERVAL_MIN[interval], pcs, skips):
+        cols: tuple[str, ...] = ()
+        finfo = None
+        if crypto_extras and market == "crypto":
+            bars = add_crypto_extras(con, sym, bars)
+            cols = ("vol24", "oi_chg5")
+            finfo = funding_info(con, sym)
+        for day in iter_days(bars, sym, session, INTERVAL_MIN[interval], pcs, skips,
+                             extra_cols=cols, info=finfo):
             for rule in rules:
                 for s in rule.setups(day, states[rule.name]):
                     c = simulate(day, s, slip)
@@ -103,7 +174,7 @@ def run_rule(cands: list[Candidate], rule: str, symbols: set[str] | None = None,
              tax: bool = False, zero: bool = False) -> Result:
     pick = [c for c in cands if c.rule == rule and (symbols is None or c.symbol in symbols)
             and (start is None or c.day >= start) and (end is None or c.day < end)]
-    caps = {VwapPullback.name: VwapPullback.max_per_day}
+    caps = {VwapPullback.name: VwapPullback.max_per_day, "I5": 99}
     return run_account(pick, costs_for(stress, zero), tax=tax, per_day_cap=caps)
 
 

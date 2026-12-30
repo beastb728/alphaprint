@@ -314,3 +314,103 @@ def test_prev_close_lookup_reaches_iter_days():
                          "volume": 1.0})
     (day,) = list(iter_days(bars, "X", config.INDIA, 1, pcs))
     assert day.prev_close == 101.0
+
+
+# ------------------------------------------------------------------------------- phase 2
+def _crypto_day(prices, symbol="BTC", vol=None, oi=None, info=None):
+    day = make_day(prices, market="crypto", start=(14, 30), symbol=symbol, vol=vol or 100.0)
+    n = len(prices)
+    day.extra = {"vol24": np.full(n, 100.0),
+                 "oi_chg5": np.full(n, np.nan) if oi is None else np.array(oi, float)}
+    day.info = info or {}
+    return day
+
+
+def _cascade(drop_to=97.5, n_after=80):
+    from alphaprint.intraday.rules import LiquidationSnapBack  # noqa: F401
+    bars = flat(100, 10)
+    bars += [(100, 100, 99, 99), (99, 99, 98, 98), (98, 98, drop_to, drop_to)]  # -2.5%
+    bars += [(drop_to, drop_to, drop_to - 0.2, drop_to - 0.1)]  # still falling
+    bars += [(drop_to - 0.1, drop_to + 0.3, drop_to - 0.1, drop_to + 0.2)]  # first up close
+    bars += flat(drop_to + 0.2, n_after)
+    return bars
+
+
+def test_snapback_triggers_on_loud_cascade():
+    from alphaprint.intraday.rules import LiquidationSnapBack
+
+    bars = _cascade()
+    vol = [100.0] * len(bars)
+    vol[12] = 600.0
+    s = LiquidationSnapBack().setups(_crypto_day(bars, vol=vol), {})
+    assert len(s) == 1 and s[0].side == 1 and s[0].decide_idx == 14
+    low = 97.3
+    assert s[0].stop == pytest.approx(low * 0.997)
+    assert s[0].target == pytest.approx(low + 0.5 * (100 - low))
+    assert s[0].max_hold_min == 60
+
+
+def test_snapback_needs_volume_size_and_oi():
+    from alphaprint.intraday.rules import LiquidationSnapBack
+
+    bars = _cascade()
+    quiet = [100.0] * len(bars)
+    assert LiquidationSnapBack().setups(_crypto_day(bars, vol=quiet), {}) == []
+    vol = [100.0] * len(bars)
+    vol[12] = 600.0
+    sol = _crypto_day(bars, symbol="SOL", vol=vol)  # 2.5% is below SOL's 3.5% bar
+    assert LiquidationSnapBack().setups(sol, {}) == []
+    oi_flat = [0.0] * len(bars)  # open interest known and unchanged: no forced selling
+    assert LiquidationSnapBack().setups(_crypto_day(bars, vol=vol, oi=oi_flat), {}) == []
+    oi_drop = [-0.05] * len(bars)
+    assert len(LiquidationSnapBack().setups(_crypto_day(bars, vol=vol, oi=oi_drop), {})) == 1
+
+
+def test_funding_drift_direction_and_times():
+    from alphaprint.intraday.rules import FundingDrift
+
+    day = _crypto_day(flat(100, 390), info={"fund_sig_pct": 0.97, "fund_1600_pct": 0.5})
+    (s,) = FundingDrift().setups(day, {})
+    assert s.side == -1 and day.mod[s.decide_idx] + 1 == 15 * 60 + 30
+    assert s.exit_min == 16 * 60 + 5
+    assert FundingDrift(peek=True).setups(day, {}) == []  # the final rate was ordinary
+    low = _crypto_day(flat(100, 390), info={"fund_sig_pct": 0.02})
+    assert FundingDrift().setups(low, {})[0].side == 1
+    assert FundingDrift().setups(_crypto_day(flat(100, 390), info={"fund_sig_pct": 0.5}),
+                                 {}) == []
+
+
+def test_real_funding_paid_by_longs_received_by_shorts():
+    day = _crypto_day(flat(100, 390), info={"fund_1600_rate": 0.001})
+    long_c = simulate(day, Setup("T", 1, 59, stop=90.0, exit_min=16 * 60 + 5), NO_SLIP)
+    short_c = simulate(day, Setup("T", -1, 59, stop=110.0, exit_min=16 * 60 + 5), NO_SLIP)
+    assert long_c.crosses_funding and long_c.funding_rate == 0.001
+    zero = CryptoCosts(0.0, 0.0)
+    lr = run_account([long_c], lambda m: zero).trades[0]
+    sr = run_account([short_c], lambda m: zero).trades[0]
+    assert lr.pnl == pytest.approx(-0.001 * lr.qty * 100)
+    assert sr.pnl == pytest.approx(0.001 * sr.qty * 100)
+
+
+def test_funding_info_percentiles_use_past_only():
+    import duckdb
+
+    from alphaprint.intraday import futures
+    from alphaprint.intraday.backtest import funding_info
+
+    con = duckdb.connect(":memory:")
+    con.execute(futures.SCHEMA)
+    t = pd.date_range("2026-01-01", periods=3 * 120, freq="8h", tz="UTC")
+    rates = np.full(len(t), 0.0001)
+    i16 = len(t) - 1 - 3  # a 16:00 settlement near the end
+    assert t[i16].hour == 16
+    rates[i16] = 0.01  # an extreme rate
+    df = pd.DataFrame({"symbol": "BTC", "funding_time": t, "interval_hours": 8.0,
+                       "rate": rates})
+    con.register("f", df)
+    con.execute("INSERT INTO id_funding SELECT * FROM f")
+    info = funding_info(con, "BTC")
+    d = t[i16].date()
+    assert info[d]["fund_1600_pct"] == 1.0  # above everything before it
+    assert info[d]["fund_sig_pct"] == 0.0  # the 08:00 rate is ordinary (ties are not below)
+    assert info[d]["fund_sig_rate"] == pytest.approx(0.0001)

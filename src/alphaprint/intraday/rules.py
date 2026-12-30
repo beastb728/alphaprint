@@ -221,7 +221,111 @@ class GapFade:
         return []
 
 
+# ------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class LiquidationSnapBack:
+    """I5 (crypto, RULES.md N5). Within 5 minutes the price falls at least 2.0% (BTC/ETH) or
+    3.5% (other coins) from the 5-minute high, one of those minutes trades at least 5x the
+    average volume per minute of the previous 24 hours, and, where 5-minute open interest
+    exists, open interest fell at least 3% over the same 5 minutes. Entry: the first later bar
+    that closes higher than the one before, at the next open. Stop 0.3% below the cascade low;
+    target half the drop retraced; time stop 60 minutes. Spikes up get the mirror short.
+    After a trigger the rule re-arms 60 minutes after its entry decision.
+
+    Needs per-bar extras: `vol24` (mean volume per minute over the prior 1,440 minutes) and
+    `oi_chg5` (open-interest change over the last 5 minutes, NaN where unknown)."""
+
+    name: str = "I5"
+    lookback: int = 5
+    major_move: float = 0.02
+    other_move: float = 0.035
+    vol_mult: float = 5.0
+    oi_drop: float = 0.03
+    stop_buffer: float = 0.003
+    retrace: float = 0.5
+    max_hold_min: int = 60
+    rearm_bars: int = 60
+
+    def setups(self, day: DayBars, state: dict) -> list[Setup]:
+        if day.session.market != "crypto" or "vol24" not in day.extra:
+            return []
+        thr = self.major_move if day.symbol in config.CRYPTO_MAJORS else self.other_move
+        vol24, oi = day.extra["vol24"], day.extra.get("oi_chg5")
+        n, lb = len(day), self.lookback
+        out: list[Setup] = []
+        t = lb - 1
+        while t < n - 1:
+            w = slice(t - lb + 1, t + 1)
+            hi, lo = float(day.high[w].max()), float(day.low[w].min())
+            c = day.close[t]
+            down = c / hi - 1 <= -thr
+            up = c / lo - 1 >= thr
+            avg = vol24[t]
+            loud = avg > 0 and np.isfinite(avg) and day.volume[w].max() >= self.vol_mult * avg
+            oi_ok = True
+            if oi is not None and np.isfinite(oi[t]):
+                oi_ok = oi[t] <= -self.oi_drop
+            if not ((down or up) and loud and oi_ok):
+                t += 1
+                continue
+            side = 1 if down else -1
+            start = hi if down else lo
+            ext = lo if down else hi
+            k = t + 1
+            while k < n - 1:
+                ext = min(ext, day.low[k]) if side > 0 else max(ext, day.high[k])
+                if (day.close[k] > day.close[k - 1]) if side > 0 else \
+                        (day.close[k] < day.close[k - 1]):
+                    break
+                k += 1
+            if k >= n - 1:
+                break
+            stop = ext * (1 - side * self.stop_buffer)
+            target = ext + self.retrace * (start - ext)
+            out.append(Setup(self.name, side, k, stop, target=target,
+                             max_hold_min=self.max_hold_min))
+            t = k + self.rearm_bars
+        return out
+
+
+@dataclass(frozen=True)
+class FundingDrift:
+    """I6 (crypto, RULES.md M1). If the last settled funding rate before 15:30 UTC is in the top
+    5% of the previous 90 days of settlements, short at 15:30 and buy back at 16:05 UTC (after
+    the 16:00 settlement); bottom 5%, buy instead. Stop 0.5%.
+
+    The approved text says "the rate due at 16:00". That rate is only final at 16:00, and its
+    live forecast has no free history, so the last settled rate stands in for it. `peek=True`
+    uses the final 16:00 rate instead: a look-ahead upper bound, reported only as a side note.
+    Needs day.info: `fund_sig_pct`, `fund_1600_pct` (percentile ranks)."""
+
+    name: str = "I6"
+    top: float = 0.95
+    bottom: float = 0.05
+    stop_pct: float = 0.005
+    peek: bool = False
+
+    def setups(self, day: DayBars, state: dict) -> list[Setup]:
+        if day.session.market != "crypto":
+            return []
+        pct = day.info.get("fund_1600_pct" if self.peek else "fund_sig_pct")
+        if pct is None or not np.isfinite(pct):
+            return []
+        if pct >= self.top:
+            side = -1
+        elif pct <= self.bottom:
+            side = 1
+        else:
+            return []
+        k = day.end_idx(_hm(15, 30))
+        if k is None:
+            return []
+        stop = day.close[k] * (1 - side * self.stop_pct)
+        return [Setup(self.name, side, k, stop, exit_min=_hm(16, 5))]
+
+
 STANDARD = (OpeningRangeBreakout(), IntradayMomentum(), VwapPullback(), GapFade())
-BY_NAME = {r.name: r for r in STANDARD}
+PHASE2_CRYPTO = (LiquidationSnapBack(), FundingDrift())
+BY_NAME = {r.name: r for r in STANDARD + PHASE2_CRYPTO}
 LABELS = {"I1": "Opening range breakout", "I2": "Intraday momentum", "I3": "VWAP pullback",
-          "I4": "Gap fade"}
+          "I4": "Gap fade", "I5": "Liquidation snap-back", "I6": "Funding-settlement drift"}
