@@ -16,7 +16,13 @@ import numpy as np
 import pandas as pd
 
 from alphaprint.intraday import config, store
-from alphaprint.intraday.costs import CRYPTO_STRESS, CryptoCosts, IndiaIntradayCosts, slippage_for
+from alphaprint.intraday.costs import (
+    CRYPTO_STRESS,
+    CryptoCosts,
+    IndiaIntradayCosts,
+    Slippage,
+    slippage_for,
+)
 from alphaprint.intraday.engine import Candidate, Result, iter_days, run_account, simulate
 from alphaprint.intraday.rules import STANDARD, VwapPullback
 
@@ -54,7 +60,10 @@ def skip_map(con: duckdb.DuckDBPyConnection, symbol: str) -> dict[date, frozense
 
 def candidates(con: duckdb.DuckDBPyConnection, market: str, interval: str, symbols: list[str],
                rules=STANDARD, start: date | None = None, end: date | None = None,
-               log: Callable[[str], None] | None = None) -> list[Candidate]:
+               log: Callable[[str], None] | None = None,
+               zero_cost: bool = False) -> list[Candidate]:
+    """Path pass for one market. zero_cost=True fills with no slippage (paired with
+    costs_for(zero=True), it measures a rule's raw edge before any cost)."""
     session = config.SESSIONS[market]
     out: list[Candidate] = []
     for n, sym in enumerate(symbols, 1):
@@ -65,7 +74,7 @@ def candidates(con: duckdb.DuckDBPyConnection, market: str, interval: str, symbo
             continue
         pcs = prev_close_map(con, sym) if market == "india" else None
         skips = skip_map(con, sym) if market == "india" else None
-        slip = slippage_for(market, sym)
+        slip = Slippage(0.0, 0.0) if zero_cost else slippage_for(market, sym)
         states: dict[str, dict] = {r.name: {} for r in rules}
         for day in iter_days(bars, sym, session, INTERVAL_MIN[interval], pcs, skips):
             for rule in rules:
@@ -78,18 +87,24 @@ def candidates(con: duckdb.DuckDBPyConnection, market: str, interval: str, symbo
     return out
 
 
-def costs_for(stress: bool = False):
+ZERO_INDIA = IndiaIntradayCosts(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+ZERO_CRYPTO = CryptoCosts(0.0, 0.0)
+
+
+def costs_for(stress: bool = False, zero: bool = False):
+    if zero:
+        return lambda market: ZERO_INDIA if market == "india" else ZERO_CRYPTO
     india, crypto = IndiaIntradayCosts(), (CRYPTO_STRESS if stress else CryptoCosts())
     return lambda market: india if market == "india" else crypto
 
 
 def run_rule(cands: list[Candidate], rule: str, symbols: set[str] | None = None,
              start: date | None = None, end: date | None = None, stress: bool = False,
-             tax: bool = False) -> Result:
+             tax: bool = False, zero: bool = False) -> Result:
     pick = [c for c in cands if c.rule == rule and (symbols is None or c.symbol in symbols)
             and (start is None or c.day >= start) and (end is None or c.day < end)]
     caps = {VwapPullback.name: VwapPullback.max_per_day}
-    return run_account(pick, costs_for(stress), tax=tax, per_day_cap=caps)
+    return run_account(pick, costs_for(stress, zero), tax=tax, per_day_cap=caps)
 
 
 @dataclass

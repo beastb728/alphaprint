@@ -303,3 +303,14 @@ def test_next_session_day_for_overnight_filings():
     assert next_session_day(sat_noon, 12 * 60) == date(2026, 12, 7)
     assert next_session_day(mon_early, 8 * 60) == date(2026, 12, 7)
     assert next_session_day(mon_mid, 11 * 60) is None
+
+
+def test_prev_close_lookup_reaches_iter_days():
+    from alphaprint.intraday.backtest import _PrevClose
+
+    pcs = _PrevClose([(date(2026, 11, 30), 100.0), (date(2026, 12, 1), 101.0)])
+    ts = pd.date_range("2026-12-02 03:45", periods=30, freq="1min", tz="UTC")
+    bars = pd.DataFrame({"ts": ts, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0,
+                         "volume": 1.0})
+    (day,) = list(iter_days(bars, "X", config.INDIA, 1, pcs))
+    assert day.prev_close == 101.0

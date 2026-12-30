@@ -1,0 +1,592 @@
+{
+ "created": "2026-12-30 15:20:44.238540+05:30",
+ "crypto": {
+  "I1": {
+   "dev": {
+    "trades": 1586,
+    "days": 782,
+    "pnl": -64888.870511593894,
+    "gross": -13947.010203451722,
+    "fees": 50941.86030814216,
+    "win_rate": 0.3354350567465322,
+    "avg_trade": -40.913537523073074,
+    "avg_net_pct": -0.260998255314093,
+    "avg_gross_pct": -0.05617063534028852,
+    "profit_factor": 0.6260047690198823,
+    "max_drawdown": 65955.19710639582,
+    "first_half": -30386.133763013884,
+    "second_half": -34502.736748580006,
+    "after_tax": -97472.76920740174
+   },
+   "holdout": {
+    "trades": 563,
+    "days": 239,
+    "pnl": -30249.581143167557,
+    "gross": -6731.8998209361125,
+    "fees": 23517.68132223145,
+    "win_rate": 0.34991119005328597,
+    "avg_trade": -53.729273788929945,
+    "avg_net_pct": -0.2520781787419835,
+    "avg_gross_pct": -0.047051403928994144,
+    "profit_factor": 0.6140720474501424,
+    "max_drawdown": 31599.94204016919,
+    "first_half": -18334.671396458354,
+    "second_half": -11914.909746709205,
+    "after_tax": -44689.13295927581
+   },
+   "passes": false,
+   "why": [
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.63 < 1.2",
+    "worst drop Rs 65,955 (limit Rs 10,000)",
+    "lost money in the held-back period"
+   ],
+   "holdout_trades": 563,
+   "stress": {
+    "trades": 2148,
+    "days": 1021,
+    "pnl": -97151.91474223875,
+    "gross": -8439.66752216736,
+    "fees": 88712.24722007138,
+    "win_rate": 0.3063314711359404,
+    "avg_trade": -45.22901058763443,
+    "avg_net_pct": -0.6581709198328151,
+    "avg_gross_pct": -0.05322850211496403,
+    "profit_factor": 0.3196608757814788,
+    "max_drawdown": 97151.91474223873,
+    "first_half": -79517.06871035384,
+    "second_half": -17634.84603188491,
+    "after_tax": -110846.11446330755
+   }
+  },
+  "I2": {
+   "dev": {
+    "trades": 4446,
+    "days": 1581,
+    "pnl": -95426.097593513,
+    "gross": -28018.082972259384,
+    "fees": 67408.01462125362,
+    "win_rate": 0.22244714349977507,
+    "avg_trade": -21.463359782616507,
+    "avg_net_pct": -0.27631117392674864,
+    "avg_gross_pct": -0.07630596470161147,
+    "profit_factor": 0.3101280185597107,
+    "max_drawdown": 95516.88923879917,
+    "first_half": -79790.48074365249,
+    "second_half": -15635.616849860515,
+    "after_tax": -108295.57513213222
+   },
+   "holdout": {
+    "trades": 1100,
+    "days": 393,
+    "pnl": -51564.18741431821,
+    "gross": -13113.059955442903,
+    "fees": 38451.1274588753,
+    "win_rate": 0.16090909090909092,
+    "avg_trade": -46.87653401301655,
+    "avg_net_pct": -0.26250210814746905,
+    "avg_gross_pct": -0.0624647881574408,
+    "profit_factor": 0.2169681575000171,
+    "max_drawdown": 51564.187414318236,
+    "first_half": -33256.755039895645,
+    "second_half": -18307.43237442256,
+    "after_tax": -55850.52142873746
+   },
+   "passes": false,
+   "why": [
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.31 < 1.2",
+    "worst drop Rs 95,517 (limit Rs 10,000)",
+    "lost money in the held-back period"
+   ],
+   "holdout_trades": 1100,
+   "stress": {
+    "trades": 5546,
+    "days": 1974,
+    "pnl": -99991.54581744604,
+    "gross": -12674.831928453163,
+    "fees": 87316.71388899286,
+    "win_rate": 0.08077893977641544,
+    "avg_trade": -18.02948896816553,
+    "avg_net_pct": -0.673595424206369,
+    "avg_gross_pct": -0.07356068987316094,
+    "profit_factor": 0.08259818738300456,
+    "max_drawdown": 99991.54581744596,
+    "first_half": -99151.5904132155,
+    "second_half": -839.9554042305365,
+    "after_tax": -102692.3646924117
+   }
+  },
+  "I3": {
+   "dev": {
+    "trades": 3545,
+    "days": 855,
+    "pnl": -93111.47510222236,
+    "gross": -31784.39035567116,
+    "fees": 61327.08474655121,
+    "win_rate": 0.30493653032440055,
+    "avg_trade": -26.265578308102217,
+    "avg_net_pct": -0.3028642357113915,
+    "avg_gross_pct": -0.10151241612379729,
+    "profit_factor": 0.3297470915721128,
+    "max_drawdown": 93111.47510222235,
+    "first_half": -73578.59480737298,
+    "second_half": -19532.88029484939,
+    "after_tax": -106854.00619199997
+   },
+   "holdout": {
+    "trades": 874,
+    "days": 196,
+    "pnl": -49511.57341356155,
+    "gross": -17326.1412205017,
+    "fees": 32185.432193059856,
+    "win_rate": 0.28489702517162474,
+    "avg_trade": -56.649397498354176,
+    "avg_net_pct": -0.3117279290469565,
+    "avg_gross_pct": -0.110443711591114,
+    "profit_factor": 0.22814539780537105,
+    "max_drawdown": 49511.573413561615,
+    "first_half": -27759.34084334183,
+    "second_half": -21752.232570219723,
+    "after_tax": -53901.97449957795
+   },
+   "passes": false,
+   "why": [
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.33 < 1.2",
+    "worst drop Rs 93,111 (limit Rs 10,000)",
+    "lost money in the held-back period"
+   ],
+   "holdout_trades": 874,
+   "stress": {
+    "trades": 4419,
+    "days": 1051,
+    "pnl": -99959.35791301985,
+    "gross": -15837.644651350143,
+    "fees": 84121.71326166972,
+    "win_rate": 0.09549671871464133,
+    "avg_trade": -22.62035707468202,
+    "avg_net_pct": -0.7046284540784744,
+    "avg_gross_pct": -0.10327886831624684,
+    "profit_factor": 0.08331445879183248,
+    "max_drawdown": 99959.35791301995,
+    "first_half": -98012.57753262485,
+    "second_half": -1946.7803803950019,
+    "after_tax": -102684.8486395539
+   }
+  }
+ },
+ "india": {
+  "I1_5m": {
+   "m": {
+    "trades": 150,
+    "days": 34,
+    "pnl": -6393.222031467363,
+    "gross": -2654.5513561661865,
+    "fees": 3738.670675301177,
+    "win_rate": 0.38666666666666666,
+    "avg_trade": -42.62148020978242,
+    "avg_net_pct": -0.18561835515423855,
+    "avg_gross_pct": -0.07956291763164337,
+    "profit_factor": 0.6786431067909513,
+    "max_drawdown": 7868.952741308225,
+    "first_half": 1475.730709840862,
+    "second_half": -7868.952741308227,
+    "after_tax": -6393.222031467363
+   },
+   "raw": {
+    "trades": 150,
+    "days": 34,
+    "pnl": 918.3830337524414,
+    "gross": 918.3830337524414,
+    "fees": 0.0,
+    "win_rate": 0.42,
+    "avg_trade": 6.122553558349609,
+    "avg_net_pct": 0.021275306014272466,
+    "avg_gross_pct": 0.021275306014272466,
+    "profit_factor": 1.0611534566012812,
+    "max_drawdown": 3793.1638793945312,
+    "first_half": 4282.836990356445,
+    "second_half": -3364.453956604004,
+    "after_tax": 918.3830337524414
+   },
+   "passes": false,
+   "why": [
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.68 < 1.2"
+   ]
+  },
+  "I2_5m_etf": {
+   "m": {
+    "trades": 22,
+    "days": 22,
+    "pnl": -1059.1923870968494,
+    "gross": -482.9331443056617,
+    "fees": 576.2592427911877,
+    "win_rate": 0.09090909090909091,
+    "avg_trade": -48.145108504402245,
+    "avg_net_pct": -0.19492276877079912,
+    "avg_gross_pct": -0.08889992907810614,
+    "profit_factor": 0.0014036342148723714,
+    "max_drawdown": 1059.1923870968312,
+    "first_half": -655.0480447343333,
+    "second_half": -404.14434236251606,
+    "after_tax": -1059.1923870968494
+   },
+   "raw": {
+    "trades": 22,
+    "days": 22,
+    "pnl": 73.58842803955122,
+    "gross": 73.58842803955122,
+    "fees": 0.0,
+    "win_rate": 0.5,
+    "avg_trade": 3.3449285472523282,
+    "avg_net_pct": 0.013352614397915272,
+    "avg_gross_pct": 0.013352614397915272,
+    "profit_factor": 1.3595962227610576,
+    "max_drawdown": 122.15433929442952,
+    "first_half": 72.26759674072309,
+    "second_half": 1.320831298828125,
+    "after_tax": 73.58842803955122
+   },
+   "passes": false,
+   "why": [
+    "only 22 trades (needs 100)",
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.00 < 1.2"
+   ]
+  },
+  "I2_5m": {
+   "m": {
+    "trades": 156,
+    "days": 39,
+    "pnl": -9314.02837226879,
+    "gross": -5583.41912717058,
+    "fees": 3730.6092450982082,
+    "win_rate": 0.23076923076923078,
+    "avg_trade": -59.705310078646086,
+    "avg_net_pct": -0.26070214589256746,
+    "avg_gross_pct": -0.15470180243629988,
+    "profit_factor": 0.1396236839319429,
+    "max_drawdown": 9314.02837226876,
+    "first_half": -5048.345629608717,
+    "second_half": -4265.682742660072,
+    "after_tax": -9314.02837226879
+   },
+   "raw": {
+    "trades": 156,
+    "days": 39,
+    "pnl": -1752.5755792541568,
+    "gross": -1752.5755792541568,
+    "fees": 0.0,
+    "win_rate": 0.4935897435897436,
+    "avg_trade": -11.234458841372799,
+    "avg_net_pct": -0.04578982048289451,
+    "avg_gross_pct": -0.04578982048289451,
+    "profit_factor": 0.7153929474789655,
+    "max_drawdown": 2577.4777824401826,
+    "first_half": -1252.1416532897965,
+    "second_half": -500.43392596436024,
+    "after_tax": -1752.5755792541568
+   },
+   "passes": false,
+   "why": [
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.14 < 1.2"
+   ]
+  },
+  "I3_5m": {
+   "m": {
+    "trades": 601,
+    "days": 39,
+    "pnl": -28401.455407749563,
+    "gross": -15632.132971777915,
+    "fees": 12769.322435971651,
+    "win_rate": 0.28618968386023297,
+    "avg_trade": -47.25699735066483,
+    "avg_net_pct": -0.23374544292694768,
+    "avg_gross_pct": -0.127716027709679,
+    "profit_factor": 0.33645270516482745,
+    "max_drawdown": 28401.4554077496,
+    "first_half": -15904.88382239501,
+    "second_half": -12496.571585354555,
+    "after_tax": -28401.455407749563
+   },
+   "raw": {
+    "trades": 656,
+    "days": 39,
+    "pnl": 14.16777668281975,
+    "gross": 14.16777668281975,
+    "fees": 0.0,
+    "win_rate": 0.35365853658536583,
+    "avg_trade": 0.021597220553078885,
+    "avg_net_pct": -0.00024900285939063,
+    "avg_gross_pct": -0.00024900285939063,
+    "profit_factor": 1.0005437022936268,
+    "max_drawdown": 1424.907227444608,
+    "first_half": -983.0513731813353,
+    "second_half": 997.219149864155,
+    "after_tax": 14.16777668281975
+   },
+   "passes": false,
+   "why": [
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.34 < 1.2",
+    "worst drop Rs 28,401 (limit Rs 10,000)"
+   ]
+  },
+  "I4_5m": {
+   "m": {
+    "trades": 73,
+    "days": 27,
+    "pnl": -2953.347691040316,
+    "gross": -1148.4739122311312,
+    "fees": 1804.8737788091844,
+    "win_rate": 0.4520547945205479,
+    "avg_trade": -40.456817685483784,
+    "avg_net_pct": -0.17871130555552373,
+    "avg_gross_pct": -0.07267573362625905,
+    "profit_factor": 0.42971593139577213,
+    "max_drawdown": 2961.0975158049405,
+    "first_half": -1685.1046802265907,
+    "second_half": -1268.2430108137248,
+    "after_tax": -2953.347691040316
+   },
+   "raw": {
+    "trades": 76,
+    "days": 28,
+    "pnl": 664.1241571045375,
+    "gross": 664.1241571045375,
+    "fees": 0.0,
+    "win_rate": 0.6578947368421053,
+    "avg_trade": 8.738475751375494,
+    "avg_net_pct": 0.033740712610502474,
+    "avg_gross_pct": 0.033740712610502474,
+    "profit_factor": 1.1929781111413755,
+    "max_drawdown": 761.5047504882677,
+    "first_half": 782.698647155803,
+    "second_half": -118.57449005126546,
+    "after_tax": 664.1241571045375
+   },
+   "passes": false,
+   "why": [
+    "only 73 trades (needs 100)",
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.43 < 1.2"
+   ]
+  },
+  "I1_1m": {
+   "m": {
+    "trades": 64,
+    "days": 14,
+    "pnl": -3723.94342597041,
+    "gross": -2141.96889176484,
+    "fees": 1581.9745342055699,
+    "win_rate": 0.40625,
+    "avg_trade": -58.186616030787654,
+    "avg_net_pct": -0.2610097724476508,
+    "avg_gross_pct": -0.15504484461114693,
+    "profit_factor": 0.5388451027864473,
+    "max_drawdown": 5146.632388335813,
+    "first_half": 720.081955727553,
+    "second_half": -4444.025381697963,
+    "after_tax": -3723.94342597041
+   },
+   "raw": {
+    "trades": 64,
+    "days": 14,
+    "pnl": -610.3666839599609,
+    "gross": -610.3666839599609,
+    "fees": 0.0,
+    "win_rate": 0.421875,
+    "avg_trade": -9.53697943687439,
+    "avg_net_pct": -0.04641340855589465,
+    "avg_gross_pct": -0.04641340855589465,
+    "profit_factor": 0.8997619156392574,
+    "max_drawdown": 2625.916488647461,
+    "first_half": 1704.1763305664062,
+    "second_half": -2314.543014526367,
+    "after_tax": -610.3666839599609
+   },
+   "passes": false,
+   "why": [
+    "only 64 trades (needs 100)",
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.54 < 1.2"
+   ]
+  },
+  "I2_1m_etf": {
+   "m": {
+    "trades": 8,
+    "days": 8,
+    "pnl": -408.4197816380972,
+    "gross": -197.57502076719175,
+    "fees": 210.84476087090547,
+    "win_rate": 0.0,
+    "avg_trade": -51.05247270476215,
+    "avg_net_pct": -0.2053750256919502,
+    "avg_gross_pct": -0.0993384235168539,
+    "profit_factor": 0.0,
+    "max_drawdown": 408.4197816380911,
+    "first_half": -187.67152355428044,
+    "second_half": -220.74825808381678,
+    "after_tax": -408.4197816380972
+   },
+   "raw": {
+    "trades": 8,
+    "days": 8,
+    "pnl": 1.320831298828125,
+    "gross": 1.320831298828125,
+    "fees": 0.0,
+    "win_rate": 0.5,
+    "avg_trade": 0.16510391235351562,
+    "avg_net_pct": 0.0006534450360695828,
+    "avg_gross_pct": 0.0006534450360695828,
+    "profit_factor": 1.0226839384864377,
+    "max_drawdown": 55.677703857421875,
+    "first_half": 17.41845703125,
+    "second_half": -16.097625732421875,
+    "after_tax": 1.320831298828125
+   },
+   "passes": false,
+   "why": [
+    "only 8 trades (needs 100)",
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.00 < 1.2"
+   ]
+  },
+  "I2_1m": {
+   "m": {
+    "trades": 76,
+    "days": 19,
+    "pnl": -3878.3060626085326,
+    "gross": -1995.7477355146439,
+    "fees": 1882.558327093889,
+    "win_rate": 0.2631578947368421,
+    "avg_trade": -51.030342929059636,
+    "avg_net_pct": -0.21586570648436035,
+    "avg_gross_pct": -0.10984756991120283,
+    "profit_factor": 0.17593256745083138,
+    "max_drawdown": 3878.306062608506,
+    "first_half": -2606.563537934294,
+    "second_half": -1271.7425246742382,
+    "after_tax": -3878.3060626085326
+   },
+   "raw": {
+    "trades": 76,
+    "days": 19,
+    "pnl": -117.34191137695598,
+    "gross": -117.34191137695598,
+    "fees": 0.0,
+    "win_rate": 0.5394736842105263,
+    "avg_trade": -1.5439725181178419,
+    "avg_net_pct": -0.0052780616873272235,
+    "avg_gross_pct": -0.0052780616873272235,
+    "profit_factor": 0.9529105293612734,
+    "max_drawdown": 865.9418204345566,
+    "first_half": -829.1698356933593,
+    "second_half": 711.8279243164034,
+    "after_tax": -117.34191137695598
+   },
+   "passes": false,
+   "why": [
+    "only 76 trades (needs 100)",
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.18 < 1.2"
+   ]
+  },
+  "I3_1m": {
+   "m": {
+    "trades": 342,
+    "days": 19,
+    "pnl": -19056.400357270715,
+    "gross": -11313.448402501981,
+    "fees": 7742.951954768733,
+    "win_rate": 0.25146198830409355,
+    "avg_trade": -55.72046888090853,
+    "avg_net_pct": -0.2654666765986656,
+    "avg_gross_pct": -0.1594159905590973,
+    "profit_factor": 0.24139504951425075,
+    "max_drawdown": 19056.4003572707,
+    "first_half": -9402.353194129812,
+    "second_half": -9654.047163140902,
+    "after_tax": -19056.400357270715
+   },
+   "raw": {
+    "trades": 402,
+    "days": 19,
+    "pnl": -957.7436110668114,
+    "gross": -957.7436110668114,
+    "fees": 0.0,
+    "win_rate": 0.3308457711442786,
+    "avg_trade": -2.3824467936985356,
+    "avg_net_pct": -0.01294811387992243,
+    "avg_gross_pct": -0.01294811387992243,
+    "profit_factor": 0.9289630490623657,
+    "max_drawdown": 1883.74364663694,
+    "first_half": -231.49393285367296,
+    "second_half": -726.2496782131384,
+    "after_tax": -957.7436110668114
+   },
+   "passes": false,
+   "why": [
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.24 < 1.2",
+    "worst drop Rs 19,056 (limit Rs 10,000)"
+   ]
+  },
+  "I4_1m": {
+   "m": {
+    "trades": 20,
+    "days": 11,
+    "pnl": -1291.298377728502,
+    "gross": -795.1893454292003,
+    "fees": 496.1090322993014,
+    "win_rate": 0.4,
+    "avg_trade": -64.56491888642509,
+    "avg_net_pct": -0.2726074323659652,
+    "avg_gross_pct": -0.1666645457064771,
+    "profit_factor": 0.2393010619400512,
+    "max_drawdown": 1303.243756295662,
+    "first_half": -313.3169431459114,
+    "second_half": -977.9814345825903,
+    "after_tax": -1291.298377728502
+   },
+   "raw": {
+    "trades": 22,
+    "days": 12,
+    "pnl": -331.9767816467247,
+    "gross": -331.9767816467247,
+    "fees": 0.0,
+    "win_rate": 0.6363636363636364,
+    "avg_trade": -15.08985371121476,
+    "avg_net_pct": -0.06383618184282817,
+    "avg_gross_pct": -0.06383618184282817,
+    "profit_factor": 0.7061556651887586,
+    "max_drawdown": 623.7570573120029,
+    "first_half": 204.9312140808106,
+    "second_half": -536.9079957275353,
+    "after_tax": -331.9767816467247
+   },
+   "passes": false,
+   "why": [
+    "only 20 trades (needs 100)",
+    "lost money after fees",
+    "not profitable in both halves",
+    "profit factor 0.24 < 1.2"
+   ]
+  }
+ }
+}

@@ -35,18 +35,19 @@ def fmt_rs(x: float) -> str:
     return f"{'−' if x < 0 else ''}₹{abs(x):,.0f}"
 
 
-def row(label: str, m, ok: bool | None = None, why: list[str] | None = None) -> str:
+def row(label: str, m, raw, ok: bool | None = None, why: list[str] | None = None) -> str:
+    """`raw` is the same rule run with no slippage and no fees: its raw edge."""
     pf = "∞" if m.profit_factor == float("inf") else f"{m.profit_factor:.2f}"
     verdict = "" if ok is None else ("**pass**" if ok else "fail: " + "; ".join(why or []))
-    return (f"| {label} | {m.trades:,} | {m.win_rate:.0%} | {m.avg_gross_pct:+.3f}% | "
-            f"{m.avg_net_pct:+.3f}% | {fmt_rs(m.gross)} | {fmt_rs(m.fees)} | **{fmt_rs(m.pnl)}** | "
+    return (f"| {label} | {m.trades:,} | {m.win_rate:.0%} | {raw.avg_gross_pct:+.3f}% | "
+            f"{m.avg_net_pct:+.3f}% | {fmt_rs(m.fees)} | **{fmt_rs(m.pnl)}** | "
             f"{pf} | {fmt_rs(m.max_drawdown)} | {fmt_rs(m.first_half)} / "
             f"{fmt_rs(m.second_half)} | {verdict} |")
 
 
-HEAD = ("| Rule | Trades | Wins | Avg move before costs | Avg net per trade | Before costs | "
-        "Costs | **Net P&L** | Profit factor | Worst drop | 1st half / 2nd half | Verdict |\n"
-        "|---|---|---|---|---|---|---|---|---|---|---|---|")
+HEAD = ("| Rule | Trades | Wins | Raw move per trade (no costs) | Net per trade (after costs) | "
+        "Fees paid | **Net P&L** | Profit factor | Worst drop | 1st half / 2nd half | Verdict |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|")
 
 
 def main() -> None:
@@ -59,6 +60,8 @@ def main() -> None:
     coins = list(config.CRYPTO_COINS)
     log("crypto candidates")
     cc = candidates(con, "crypto", "1m", coins, STANDARD, config.CRYPTO_START, None, log)
+    cz = candidates(con, "crypto", "1m", coins, STANDARD, config.CRYPTO_START, None,
+                    zero_cost=True)
     last_day = max(c.day for c in cc)
     hold = config.CRYPTO_HOLDOUT_START
     md.append(f"### Crypto, 1-minute bars, {config.CRYPTO_START:%b %Y} – {last_day:%d %b %Y}\n")
@@ -75,6 +78,7 @@ def main() -> None:
                 continue  # India only
             res = run_rule(cc, name, stress=stress, tax=True, **span)
             m = metrics(res)
+            raw = metrics(run_rule(cz, name, zero=True, **span))
             ok = why = None
             if span == {"end": hold} and not stress:
                 h = metrics(run_rule(cc, name, start=hold, tax=True))
@@ -91,15 +95,15 @@ def main() -> None:
                 trades_out.append(df)
             else:
                 results["crypto"][name]["stress"] = asdict(m)
-            md.append(row(f"{name} {LABELS[name]}", m, ok, why))
+            md.append(row(f"{name} {LABELS[name]}", m, raw, ok, why))
         md.append("")
     # After-tax line and per-year split for the development period.
-    md.append("**After India's crypto tax (30% of each profitable trade), whole period, base "
-              "fees**\n")
-    md.append("| Rule | Net before tax | Net after tax |\n|---|---|---|")
+    md.append("**India's crypto tax, whole period, base fees.** Tax is 30% of every winning "
+              "trade, and losing trades give no relief.\n")
+    md.append("| Rule | Net before tax | Tax owed on the winning trades |\n|---|---|---|")
     for name in RULES[:3]:
         m = metrics(run_rule(cc, name, tax=True))
-        md.append(f"| {name} {LABELS[name]} | {fmt_rs(m.pnl)} | {fmt_rs(m.after_tax)} |")
+        md.append(f"| {name} {LABELS[name]} | {fmt_rs(m.pnl)} | {fmt_rs(m.pnl - m.after_tax)} |")
     md.append("\n**Net P&L by year, base fees**\n")
     years = sorted({c.day.year for c in cc})
     md.append("| Rule | " + " | ".join(map(str, years)) + " |\n|---|" + "---|" * len(years))
@@ -110,20 +114,24 @@ def main() -> None:
             cells.append(fmt_rs(m.pnl))
         md.append(f"| {name} {LABELS[name]} | " + " | ".join(cells) + " |")
     md.append("")
-    del cc
+    del cc, cz
 
     # ---------------------------------------------------------------- India
     n100 = universe.universe(con, ("nifty100",))
     etf = [config.INDEX_ETF]
+    today = now_ist().date()  # an unfinished session is never tested
     for interval in ("5m", "1m"):
         log(f"india {interval} candidates")
-        ic = candidates(con, "india", interval, n100 + etf, STANDARD, None, None, log)
+        ic = candidates(con, "india", interval, n100 + etf, STANDARD, None, today, log)
+        iz = candidates(con, "india", interval, n100 + etf, STANDARD, None, today,
+                        zero_cost=True)
         if not ic:
             continue
         days = sorted({c.day for c in ic})
         all_days = sorted({d for d, in con.execute(
             "SELECT DISTINCT CAST(timezone('Asia/Kolkata', ts) AS DATE) FROM id_bars "
-            "WHERE market='india' AND interval=? AND symbol=?", [interval, etf[0]]).fetchall()})
+            "WHERE market='india' AND interval=? AND symbol=?", [interval, etf[0]]).fetchall()
+            if d < today})
         md.append(f"### India, {interval} bars, {all_days[0]:%d %b} – {all_days[-1]:%d %b %Y} "
                   f"({len(all_days)} sessions), Nifty 100\n")
         md.append(HEAD)
@@ -135,10 +143,12 @@ def main() -> None:
             for rule, syms, label in variants:
                 res = run_rule(ic, rule, symbols=syms)
                 m = metrics(res, all_days)
+                raw = metrics(run_rule(iz, rule, symbols=syms, zero=True), all_days)
                 ok, why = passes(m, "india")
                 key = f"{rule}_{interval}" + ("_etf" if syms == set(etf) else "")
-                results["india"][key] = {"m": asdict(m), "passes": ok, "why": why}
-                md.append(row(f"{rule} {label}", m, ok, why))
+                results["india"][key] = {"m": asdict(m), "raw": asdict(raw), "passes": ok,
+                                         "why": why}
+                md.append(row(f"{rule} {label}", m, raw, ok, why))
                 df = res.frame()
                 df["run_id"] = f"phase1-india-{interval}"
                 trades_out.append(df)

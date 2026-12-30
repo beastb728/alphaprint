@@ -143,8 +143,8 @@ def iter_days(bars: pd.DataFrame, symbol: str, session: Session, bar_min: int,
             open=g["open"].to_numpy(float), high=g["high"].to_numpy(float),
             low=g["low"].to_numpy(float), close=g["close"].to_numpy(float),
             volume=g["volume"].to_numpy(float),
-            prev_close=(prev_close or {}).get(day),
-            skip_reasons=(skip or {}).get(day, frozenset()))
+            prev_close=prev_close.get(day) if prev_close is not None else None,
+            skip_reasons=skip.get(day, frozenset()) if skip is not None else frozenset())
 
 
 # ------------------------------------------------------------------------------------------
