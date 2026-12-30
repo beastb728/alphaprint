@@ -67,20 +67,25 @@ def collect(con: duckdb.DuckDBPyConnection, coins: list[str], start: date, end: 
     total = 0
     for coin in coins:
         n_coin = 0
+        daily_from: list[date] = []
         for y, m in months(start, end):
             got = rf.get(SOURCE, f"{pair(coin)}-1m-{y:04d}-{m:02d}", monthly_url(coin, y, m),
                          "zip", reuse=True)
             if got.content is None:
-                continue  # before the pair was listed
+                # before the pair was listed, or a just-finished month not yet published
+                if (end - date(y, m, 1)).days < 40:
+                    daily_from.append(max(start, date(y, m, 1)))
+                continue
             n_coin += store.upsert_bars(con, parse_csv(unzip_single(got.content)), "crypto",
                                         coin, "1m", "binance_archive")
-        day = max(start, date(end.year, end.month, 1))
+        day = min([max(start, date(end.year, end.month, 1)), *daily_from])
         while day < end:
-            got = rf.get(SOURCE, f"{pair(coin)}-1m-{day:%Y-%m-%d}", daily_url(coin, day), "zip",
-                         reuse=True)
-            if got.content is not None:
-                n_coin += store.upsert_bars(con, parse_csv(unzip_single(got.content)),
-                                            "crypto", coin, "1m", "binance_archive")
+            if day >= date(end.year, end.month, 1) or any(day >= d for d in daily_from):
+                got = rf.get(SOURCE, f"{pair(coin)}-1m-{day:%Y-%m-%d}", daily_url(coin, day),
+                             "zip", reuse=True)
+                if got.content is not None:
+                    n_coin += store.upsert_bars(con, parse_csv(unzip_single(got.content)),
+                                                "crypto", coin, "1m", "binance_archive")
             day += timedelta(days=1)
         log(f"{coin}: {n_coin:,} bars")
         total += n_coin

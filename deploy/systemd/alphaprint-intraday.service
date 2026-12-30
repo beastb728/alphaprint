@@ -1,0 +1,13 @@
+[Unit]
+Description=Alphaprint intraday account (archive 1-minute bars, evening replay)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Desktop/projects/claude/market
+ExecStart=%h/Desktop/projects/claude/market/scripts/intraday.sh
+MemoryMax=5G
+MemorySwapMax=0
+TimeoutStartSec=1h
+Nice=10

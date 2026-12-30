@@ -110,3 +110,21 @@ def symbols(con: duckdb.DuckDBPyConnection, market: str, interval: str) -> list[
     rows = con.execute("SELECT DISTINCT symbol FROM id_bars WHERE market=? AND interval=? "
                        "ORDER BY symbol", [market, interval]).fetchall()
     return [r[0] for r in rows]
+
+
+def resample_5m(con: duckdb.DuckDBPyConnection, market: str, start) -> int:
+    """Build 5-minute bars from 1-minute bars since `start`, for buckets with no 5-minute bar
+    yet (Yahoo's own 5-minute bars are kept where they exist). Only whole buckets: a bucket
+    needs all five 1-minute bars."""
+    before = con.execute("SELECT count(*) FROM id_bars WHERE interval='5m' AND market=?",
+                         [market]).fetchone()[0]
+    con.execute("""
+        INSERT OR IGNORE INTO id_bars
+        SELECT market, symbol, '5m', b, arg_min(open, ts), max(high), min(low),
+               arg_max(close, ts), sum(volume), 'resampled_1m'
+        FROM (SELECT *, time_bucket(INTERVAL 5 MINUTE, ts) AS b FROM id_bars
+              WHERE market=? AND interval='1m' AND ts >= ?)
+        GROUP BY market, symbol, b HAVING count(*) = 5""", [market, start])
+    after = con.execute("SELECT count(*) FROM id_bars WHERE interval='5m' AND market=?",
+                        [market]).fetchone()[0]
+    return after - before

@@ -48,17 +48,49 @@ def india_history(days_5m: int = typer.Option(59), days_1m: int = typer.Option(2
 
 
 @app.command("archive")
-def archive(days: int = typer.Option(7)) -> None:
-    """Nightly archive: the last `days` of 1-minute and 5-minute bars for the whole universe
-    (Yahoo keeps 1-minute bars about 30 days; re-fetching a week covers missed nights)."""
+def archive(days: int = typer.Option(7),
+            context: bool = typer.Option(True, help="Also copy daily closes and skip days "
+                                         "from the market and filings stores")) -> None:
+    """Nightly archive: the last `days` of Indian 1-minute bars for the whole universe (Yahoo
+    keeps them about 30 days; re-fetching a week covers missed nights), 5-minute bars built
+    from them, and the last week of crypto 1-minute bars."""
     with store.connect() as con:
-        syms = universe.refresh_universe(con, log=typer.echo)
-        counts = yahoo.collect(con, syms, {"1m": days, "5m": days}, log=typer.echo)
-        since = date.today() - timedelta(days=30)
-        universe.refresh_daily(con, syms, since, typer.echo)
-        universe.refresh_skip_days(con, syms, since, typer.echo)
+        syms = universe.refresh_universe(con, log=typer.echo) if context else \
+            universe.universe(con)
+        if context:  # first, so the other workstreams' stores are held for seconds only
+            since = date.today() - timedelta(days=30)
+            universe.refresh_daily(con, syms, since, typer.echo)
+            universe.refresh_skip_days(con, syms, since, typer.echo)
+        counts = yahoo.collect(con, syms, {"1m": days}, log=typer.echo)
+        start = datetime.now(UTC) - timedelta(days=days)
+        typer.echo(f"5m bars built: {store.resample_5m(con, 'india', start):,}")
+        today = datetime.now(UTC).date()
+        n = binance_1m.collect(con, list(config.CRYPTO_COINS), today - timedelta(days=days),
+                               today, log=typer.echo)
         con.execute("CHECKPOINT")
-    typer.echo(f"archived: {counts}")
+    typer.echo(f"archived: india {counts}, crypto {n:,}")
+
+
+@app.command("replay")
+def replay(day: str = typer.Option(None, help="Session day (default: the latest weekday "
+                                    "for India, yesterday UTC for crypto)"),
+           market: str = typer.Option("both")) -> None:
+    """Evening replay of the paper account for one day."""
+    from alphaprint.intraday import paper
+
+    with store.connect() as con:
+        for m in (("india", "crypto") if market == "both" else (market,)):
+            if day:
+                d = date.fromisoformat(day)
+            elif m == "crypto":
+                d = datetime.now(UTC).date() - timedelta(days=1)
+            else:
+                d = date.today()
+                while d.weekday() >= 5:
+                    d -= timedelta(days=1)
+            if m == "india" and d.weekday() >= 5:
+                continue
+            paper.replay(con, d, m, log=typer.echo)
 
 
 if __name__ == "__main__":

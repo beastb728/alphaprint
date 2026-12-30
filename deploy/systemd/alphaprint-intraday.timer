@@ -1,0 +1,9 @@
+[Unit]
+Description=Alphaprint intraday account, every day 20:00 IST (before S1's 21:30 run)
+
+[Timer]
+OnCalendar=*-*-* 20:00:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target
