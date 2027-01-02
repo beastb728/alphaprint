@@ -33,3 +33,21 @@ def test_norm_name_keeps_private_companies_apart():
     assert refdata.norm_name("Refex Industries Private Limited") != \
         refdata.norm_name("Refex Industries Limited")
     assert refdata.norm_name("A & B (formerly X Ltd) Limited") == "a and b"
+
+
+def test_failed_refresh_keeps_cached_scrips(monkeypatch, resolver):
+    import pytest
+
+    from alphaprint.engine.filings import cli
+
+    def refused(*_a, **_k):
+        raise RuntimeError("403 after retries")
+
+    monkeypatch.setattr(refdata, "refresh", refused)
+    monkeypatch.setattr(refdata.Resolver, "load", classmethod(lambda cls, _s: resolver))
+    assert cli._resolver(None, None, refresh=True) is resolver
+
+    empty = refdata.Resolver.from_rows([], [])
+    monkeypatch.setattr(refdata.Resolver, "load", classmethod(lambda cls, _s: empty))
+    with pytest.raises(RuntimeError):
+        cli._resolver(None, None, refresh=True)

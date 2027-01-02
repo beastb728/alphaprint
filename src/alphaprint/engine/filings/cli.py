@@ -73,7 +73,15 @@ def _resolver(store: LockedStore, fetcher: Fetcher, refresh: bool = False
               ) -> refdata.Resolver:
     res = refdata.Resolver.load(store)
     if refresh or len(res) == 0:
-        counts = refdata.refresh(store, fetcher)
+        try:
+            counts = refdata.refresh(store, fetcher)
+        except Exception:
+            # A stale list only misses newly listed companies for a week; losing the whole
+            # evening (NSE insider filings included) to a BSE refusal costs far more.
+            if len(res) == 0:
+                raise
+            log.exception("refdata refresh failed; keeping the %d cached scrips", len(res))
+            return res
         log.info("refdata refreshed: %s", counts)
         res = refdata.Resolver.load(store)
     return res
